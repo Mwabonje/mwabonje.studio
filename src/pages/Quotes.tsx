@@ -2803,6 +2803,7 @@ export function Quotes() {
                 .quote-root.theme-modern .studio-name { margin-bottom: 0; letter-spacing: 2px; text-align: left; white-space: nowrap; }
                 .quote-root.theme-modern .header-sub { margin-top: 0; text-align: right; white-space: nowrap; }
                 .quote-root.theme-modern .package-card { border-radius: 12px; border: 1px solid var(--rule); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
+                .quote-root.theme-modern .package-card:not(.featured) .package-header { border-radius: 11px 11px 0 0; }
                 .quote-root.theme-modern .premium-badge { border-radius: 0 0 8px 8px; right: 20px; }
                 .quote-root.theme-modern .package-price { font-family: 'Poppins', sans-serif; font-weight: 600; font-size: 20px; letter-spacing: -0.5px; }
                 .quote-root.theme-modern .total-amount { font-family: 'Poppins', sans-serif; font-weight: 600; }
@@ -2823,6 +2824,7 @@ export function Quotes() {
                 .quote-root.theme-minimal .header h1 em { font-style: normal; font-weight: 700; color: var(--ink); }
                 .quote-root.theme-minimal .studio-name { font-weight: 700; margin-bottom: 0; color: var(--ink); }
                 .quote-root.theme-minimal .package-card { padding: 32px; border: none; outline: 1px solid var(--rule); background: transparent; }
+                .quote-root.theme-minimal .package-card:not(.featured) .package-header { margin: -32px -32px 22px -32px; padding: 24px 32px 18px; width: calc(100% + 64px); }
                 .quote-root.theme-minimal .package-card.featured { outline: 2px solid var(--ink); background: transparent; }
                 .quote-root.theme-minimal .package-card.featured .package-price, .quote-root.theme-minimal .package-card.featured .total-amount { color: var(--ink); }
                 .quote-root.theme-minimal .package-card.featured .package-header { border-bottom-color: var(--rule); }
@@ -2858,8 +2860,10 @@ export function Quotes() {
                 .quote-root .package-card { flex: 1 1 calc(50% - 10px); min-width: 280px; border: 1px solid var(--rule); padding: 28px 26px 22px; position: relative; background: #fff; display: flex; flex-direction: column; }
                 .quote-root .package-card.featured { flex: 1 1 100%; border-color: var(--gold); background: var(--ink); }
                 .quote-root .package-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+                .quote-root .package-card:not(.featured) .package-header { background: var(--highlight); margin: -28px -26px 22px -26px; padding: 22px 26px 18px; width: calc(100% + 52px); }
                 .quote-root .package-card.featured .package-header { border-bottom-color: rgba(255,255,255,0.12); }
                 .quote-root .package-tier { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--ink-soft); white-space: normal; word-break: break-word; line-height: 1.45; flex: 1 1 130px; min-width: 0; }
+                .quote-root .package-card:not(.featured) .package-tier { color: var(--ink-mid); }
                 .quote-root .package-card.featured .package-tier { color: var(--gold-light); }
                 .quote-root .package-price { font-family: 'Poppins', sans-serif; font-size: 20px; font-weight: 600; color: var(--ink); line-height: 1.2; flex-shrink: 0; white-space: nowrap; text-align: right; margin-left: auto; }
                 .quote-root .package-card.featured .package-price { color: #fff; }
