@@ -415,12 +415,14 @@ export function SharedQuote() {
             .quote-root .package-card { flex: 1 1 calc(50% - 10px); min-width: 280px; border: 1px solid var(--rule); padding: 28px 26px 22px; position: relative; background: #fff; display: flex; flex-direction: column; }
             .quote-root .package-card.featured { flex: 1 1 100%; border-color: var(--gold); background: var(--ink); }
             .quote-root .package-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
-            .quote-root .package-card:not(.featured) .package-header { background: var(--highlight); margin: -28px -26px 22px -26px; padding: 22px 26px 18px; width: calc(100% + 52px); }
+            .quote-root .package-card:not(.featured) .package-header { background: var(--highlight); margin: -28px -26px 22px -26px; padding: 20px 26px 16px; width: calc(100% + 52px); flex-wrap: nowrap; align-items: center; gap: 8px; }
             .quote-root .package-card.featured .package-header { border-bottom-color: rgba(255,255,255,0.12); }
             .quote-root .package-tier { font-size: 11px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--ink-soft); white-space: normal; word-break: break-word; line-height: 1.45; flex: 1 1 130px; min-width: 0; }
-            .quote-root .package-card:not(.featured) .package-tier { color: var(--ink-mid); }
+            .quote-root .package-card:not(.featured) .package-tier { color: var(--ink-mid); font-size: 10px; letter-spacing: 0.9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; line-height: 1.3; }
+            .quote-root .package-card:not(.featured) .package-tier.package-tier-compact { font-size: 9px; letter-spacing: 0.4px; }
             .quote-root .package-card.featured .package-tier { color: var(--gold-light); }
             .quote-root .package-price { font-family: 'Poppins', sans-serif; font-size: 20px; font-weight: 600; color: var(--ink); line-height: 1.2; flex-shrink: 0; white-space: nowrap; text-align: right; margin-left: auto; }
+            .quote-root .package-card:not(.featured) .package-price { font-size: 19px; }
             .quote-root .package-card.featured .package-price { color: #fff; }
             .quote-root .package-price span { font-family: 'Poppins', sans-serif; font-size: 11px; font-weight: 500; color: var(--ink-soft); vertical-align: baseline; margin-right: 3px; border:none; padding:0; background:transparent;}
             .quote-root .package-card.featured .package-price span { color: rgba(255,255,255,0.5); }
@@ -621,7 +623,7 @@ export function SharedQuote() {
                           <span className="premium-badge">Recommended</span>
                         )}
                         <div className="package-header w-full">
-                          <div className="package-tier">
+                          <div className={`package-tier ${!isFeatured && (pkg.name || "").length > 21 ? "package-tier-compact" : ""}`}>
                             {pkg.name || `Package ${index + 1}`}
                           </div>
                           <div className="package-price">
