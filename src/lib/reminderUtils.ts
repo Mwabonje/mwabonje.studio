@@ -222,15 +222,26 @@ export const getMonthlyStatutoryExpenses = (
     // If expense has explicit billingMonth:
     const expBilling = (e.billingMonth || '').toLowerCase().trim();
     if (expBilling) {
-      if (expBilling.includes(targetMonthName) || (shortMonthName.length >= 3 && expBilling.includes(shortMonthName)) || expBilling.startsWith(yearMonthPrefix)) {
-        return true;
-      }
+      const billingYearMatch = expBilling.match(/\b(20\d{2})\b/);
+      const yearMatches = billingYearMatch
+        ? billingYearMatch[1] === String(year)
+        : !expDate || expDate.startsWith(String(year));
+      const billingMonthMatches =
+        expBilling.includes(targetMonthName) ||
+        new RegExp(`\\b${shortMonthName}\\b`, 'i').test(expBilling) ||
+        expBilling.startsWith(yearMonthPrefix);
+
+      return billingMonthMatches && yearMatches;
     }
 
     // If expense description explicitly mentions any calendar month:
-    const mentionedMonth = monthNames.find((m) => expDesc.includes(m));
+    const mentionedMonth = monthNames.find((m) => new RegExp(`\\b${m}\\b`, 'i').test(expDesc));
     if (mentionedMonth) {
-      return mentionedMonth === targetMonthName;
+      const descYearMatch = expDesc.match(/\b(20\d{2})\b/);
+      const yearMatches = descYearMatch
+        ? descYearMatch[1] === String(year)
+        : !expDate || expDate.startsWith(String(year));
+      return mentionedMonth === targetMonthName && yearMatches;
     }
 
     // Otherwise, check if date matches this year-month prefix
@@ -238,8 +249,11 @@ export const getMonthlyStatutoryExpenses = (
       return true;
     }
 
-    // Also check short month name in description if length >= 3
-    if (expDesc.includes(targetMonthName) || (shortMonthName.length >= 3 && expDesc.includes(shortMonthName))) {
+    // Also check short month name in description if length >= 3 (word boundary)
+    if (
+      new RegExp(`\\b${shortMonthName}\\b`, 'i').test(expDesc) &&
+      (!expDate || expDate.startsWith(String(year)))
+    ) {
       return true;
     }
 

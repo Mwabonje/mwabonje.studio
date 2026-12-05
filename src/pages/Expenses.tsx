@@ -319,18 +319,77 @@ export function Expenses() {
     .sort((a, b) => b[1] - a[1])
     .map(([name, value]) => ({ name, value }));
 
-  // Statutory contribution tracking calculations - Sums ALL payments made for that month
-  const septStatutory = getMonthlyStatutoryExpenses("NSSF", 2026, 9, expenses);
-  const octStatutory = getMonthlyStatutoryExpenses("NSSF", 2026, 10, expenses);
-  const novStatutory = getMonthlyStatutoryExpenses("NSSF", 2026, 11, expenses);
+  // Statutory contribution tracking calculations - dynamically spans Sept 2026 through current month (plus any advance months)
+  const nssfMonths = useMemo(() => {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    const startYear = 2026;
+    const startMonth = 9;
 
-  const hasSeptemberNssf = septStatutory.total > 0;
-  const hasOctoberNssf = octStatutory.total > 0;
-  const hasNovemberNssf = novStatutory.total > 0;
+    const diffMonths = Math.max(
+      0,
+      (currentYear - startYear) * 12 + (currentMonth - startMonth)
+    );
 
-  const septNssfTotal = septStatutory.total;
-  const octNssfTotal = octStatutory.total;
-  const novNssfTotal = novStatutory.total;
+    let maxOffset = diffMonths;
+    for (let ahead = 1; ahead <= 6; ahead++) {
+      const checkDate = new Date(startYear, startMonth - 1 + diffMonths + ahead, 1);
+      const checkStat = getMonthlyStatutoryExpenses(
+        "NSSF",
+        checkDate.getFullYear(),
+        checkDate.getMonth() + 1,
+        expenses
+      );
+      if (checkStat.total > 0) {
+        maxOffset = diffMonths + ahead;
+      }
+    }
+
+    const list: {
+      year: number;
+      month: number;
+      label: string;
+      shortLabel: string;
+      dueDateStr: string;
+      dueDateLabel: string;
+      statutory: { expenses: Expense[]; total: number; count: number };
+      isPaid: boolean;
+      isUpcoming: boolean;
+    }[] = [];
+
+    for (let offset = 0; offset <= maxOffset; offset++) {
+      const d = new Date(startYear, startMonth - 1 + offset, 1);
+      const y = d.getFullYear();
+      const m = d.getMonth() + 1;
+      const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+      const shortLabel = d.toLocaleDateString("en-US", { month: "short" });
+      const dueDateStr = `${y}-${String(m).padStart(2, "0")}-09`;
+      const dueDateLabel = `${shortLabel} 9, ${y}`;
+      const statutory = getMonthlyStatutoryExpenses("NSSF", y, m, expenses);
+      const isCurrentMonth = y === currentYear && m === currentMonth;
+      const isFutureMonth = y > currentYear || (y === currentYear && m > currentMonth);
+
+      list.push({
+        year: y,
+        month: m,
+        label,
+        shortLabel,
+        dueDateStr,
+        dueDateLabel,
+        statutory,
+        isPaid: statutory.total > 0,
+        isUpcoming: isFutureMonth || (isCurrentMonth && now.getDate() <= 9),
+      });
+    }
+
+    return list;
+  }, [expenses]);
+
+  const nextUnpaidNssfMonth = useMemo(
+    () => nssfMonths.find((m) => !m.isPaid) || null,
+    [nssfMonths]
+  );
 
   const nssfReminder = reminders.find(
     (r) => (r.category === "NSSF" || r.title?.toLowerCase().includes("nssf")) && r.status === "pending"
@@ -513,111 +572,50 @@ export function Expenses() {
               </div>
 
               {/* Monthly breakdown status */}
-              <div className="mt-4 space-y-2.5 pt-3 border-t border-border/60">
-                {/* September status */}
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    {hasSeptemberNssf ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Clock className="w-3.5 h-3.5 text-amber-500" />
-                    )}
-                    September 2026:
-                  </span>
-                  {hasSeptemberNssf ? (
-                    <span className="font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                      ✓ Paid ({formatKES(septNssfTotal)})
-                      {septStatutory.count > 1 && (
-                        <span className="text-[10px] text-muted-foreground font-normal">
-                          ({septStatutory.count} payments)
-                        </span>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="font-medium text-amber-500">
-                      Unpaid
-                    </span>
-                  )}
-                </div>
-
-                {/* October status */}
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground flex items-center gap-1.5">
-                    {hasOctoberNssf ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ) : (
-                      <Clock className="w-3.5 h-3.5 text-amber-500" />
-                    )}
-                    October 2026:
-                  </span>
-                  {hasOctoberNssf ? (
-                    <span className="font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                      ✓ Paid ({formatKES(octNssfTotal)})
-                      {octStatutory.count > 1 && (
-                        <span className="text-[10px] text-muted-foreground font-normal">
-                          ({octStatutory.count} payments)
-                        </span>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="font-medium text-amber-500">
-                      Due Oct 9, 2026 (Pending)
-                    </span>
-                  )}
-                </div>
-
-                {/* November status (shown when October is paid or November has payments) */}
-                {(hasOctoberNssf || hasNovemberNssf) && (
-                  <div className="flex items-center justify-between text-xs">
+              <div className="mt-4 space-y-2.5 pt-3 border-t border-border/60 max-h-64 overflow-y-auto pr-1">
+                {nssfMonths.map((item) => (
+                  <div key={`${item.year}-${item.month}`} className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground flex items-center gap-1.5">
-                      {hasNovemberNssf ? (
+                      {item.isPaid ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       ) : (
                         <Clock className="w-3.5 h-3.5 text-amber-500" />
                       )}
-                      November 2026:
+                      {item.label}:
                     </span>
-                    {hasNovemberNssf ? (
+                    {item.isPaid ? (
                       <span className="font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                        ✓ Paid ({formatKES(novNssfTotal)})
-                        {novStatutory.count > 1 && (
+                        ✓ Paid ({formatKES(item.statutory.total)})
+                        {item.statutory.count > 1 && (
                           <span className="text-[10px] text-muted-foreground font-normal">
-                            ({novStatutory.count} payments)
+                            ({item.statutory.count} payments)
                           </span>
                         )}
                       </span>
                     ) : (
                       <span className="font-medium text-amber-500">
-                        Due Nov 9, 2026 (Upcoming)
+                        {item.year === 2026 && item.month === 9
+                          ? "Unpaid"
+                          : `Due ${item.dueDateLabel} (${item.isUpcoming ? "Upcoming" : "Pending"})`}
                       </span>
                     )}
                   </div>
-                )}
+                ))}
               </div>
 
               {/* Action buttons */}
               <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border/60">
-                {!hasOctoberNssf ? (
+                {nextUnpaidNssfMonth && (
                   <Button
                     size="sm"
                     variant="outline"
                     className="h-8 text-xs font-medium border-emerald-600/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
-                    onClick={() => handlePayNssfMonth("October 2026", "2026-10-09")}
+                    onClick={() => handlePayNssfMonth(nextUnpaidNssfMonth.label, nextUnpaidNssfMonth.dueDateStr)}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                    Mark Oct Paid
+                    Mark {nextUnpaidNssfMonth.shortLabel} Paid
                   </Button>
-                ) : !hasNovemberNssf ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8 text-xs font-medium border-emerald-600/30 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"
-                    onClick={() => handlePayNssfMonth("November 2026", "2026-11-09")}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
-                    Mark Nov Paid
-                  </Button>
-                ) : null}
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
