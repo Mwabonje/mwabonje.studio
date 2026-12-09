@@ -2,7 +2,7 @@ import { PDFLoader } from "@/components/PDFLoader";
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useStore, Quote, QuotePackage, QuoteDeliverableTask } from "@/store";
-import { formatQuoteNumber, generateNextQuoteNumber, generateQuoteRevisionNumber, formatDocumentFilename } from "@/lib/documentNumbering";
+import { formatQuoteNumber, generateNextQuoteNumber, generateQuoteRevisionNumber, formatDocumentFilename, formatPackageLineItemDescription } from "@/lib/documentNumbering";
 import { getPhotographyName, getPhotographyLegalName, sanitizeTermsText, sanitizePaymentDetails, getDefaultQuoteTerms } from "@/lib/branding";
 import { NDA } from "@/components/NDA";
 import { Contract } from "@/components/Contract";
@@ -1066,15 +1066,43 @@ export function Quotes() {
     setPackages(packages.filter((pkg) => pkg.id !== id));
   };
 
-  const addInclusion = (packageId: string) => {
+  const addInclusion = (packageId: string, insertIndex?: number) => {
+    const targetPkg = packages.find((p) => p.id === packageId);
+    const resolvedIndex =
+      typeof insertIndex === "number" &&
+      targetPkg &&
+      insertIndex >= 0 &&
+      insertIndex <= targetPkg.inclusions.length
+        ? insertIndex
+        : (targetPkg?.inclusions.length ?? 0);
+
     setPackages(
       packages.map((pkg) => {
         if (pkg.id === packageId) {
-          return { ...pkg, inclusions: [...pkg.inclusions, ""] };
+          const newInclusions = [...pkg.inclusions];
+          if (
+            typeof insertIndex === "number" &&
+            insertIndex >= 0 &&
+            insertIndex <= newInclusions.length
+          ) {
+            newInclusions.splice(insertIndex, 0, "");
+          } else {
+            newInclusions.push("");
+          }
+          return { ...pkg, inclusions: newInclusions };
         }
         return pkg;
       }),
     );
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          `input[data-inclusion-key="${packageId}-${resolvedIndex}"]`,
+        );
+        input?.focus();
+      });
+    });
   };
 
   const updateInclusion = (packageId: string, index: number, value: string) => {
@@ -1206,9 +1234,7 @@ export function Quotes() {
       if (totalSelectedAmount > 0) {
         const lineItems = selectedPkgs.map((p) => ({
           id: crypto.randomUUID(),
-          description:
-            p.name +
-            (p.inclusions.length > 0 ? ` (${p.inclusions.join(", ")})` : ""),
+          description: formatPackageLineItemDescription(p.name, p.inclusions),
           price: p.settlement,
         }));
 
@@ -2166,28 +2192,68 @@ export function Quotes() {
                           {pkg.inclusions.map((inc, iIndex) => (
                             <div
                               key={iIndex}
-                              className="flex items-center gap-2"
+                              className="relative"
                             >
-                              <Input
-                                placeholder="Description of service inclusion..."
-                                value={inc}
-                                onChange={(e) =>
-                                  updateInclusion(
-                                    pkg.id,
-                                    iIndex,
-                                    e.target.value,
-                                  )
-                                }
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => removeInclusion(pkg.id, iIndex)}
-                                className="text-slate-400 hover:text-destructive shrink-0"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
+                              {iIndex === 0 && (
+                                <div className="group/gap absolute left-0 right-20 -top-2.5 h-2.5 flex items-center justify-center z-10">
+                                  <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-primary/30 opacity-0 group-hover/gap:opacity-100 transition-opacity pointer-events-none" />
+                                  <button
+                                    type="button"
+                                    onClick={() => addInclusion(pkg.id, 0)}
+                                    className="relative opacity-0 group-hover/gap:opacity-100 focus:opacity-100 transition-opacity flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-white border border-primary/30 text-primary hover:bg-primary hover:text-white rounded-full shadow-xs cursor-pointer"
+                                  >
+                                    <Plus className="w-2.5 h-2.5" /> Insert above
+                                  </button>
+                                </div>
+                              )}
+                              <div className="flex items-center gap-1.5">
+                                <Input
+                                  data-inclusion-key={`${pkg.id}-${iIndex}`}
+                                  placeholder="Description of service inclusion..."
+                                  value={inc}
+                                  onChange={(e) =>
+                                    updateInclusion(
+                                      pkg.id,
+                                      iIndex,
+                                      e.target.value,
+                                    )
+                                  }
+                                />
+                                <ActionTooltip content="Insert inclusion below">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => addInclusion(pkg.id, iIndex + 1)}
+                                    className="text-slate-400 hover:text-primary shrink-0"
+                                  >
+                                    <Plus className="w-4 h-4" />
+                                  </Button>
+                                </ActionTooltip>
+                                <ActionTooltip content="Remove inclusion">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => removeInclusion(pkg.id, iIndex)}
+                                    className="text-slate-400 hover:text-destructive shrink-0"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                </ActionTooltip>
+                              </div>
+                              {iIndex < pkg.inclusions.length - 1 && (
+                                <div className="group/gap absolute left-0 right-20 -bottom-3 h-3 flex items-center justify-center z-10">
+                                  <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-primary/30 opacity-0 group-hover/gap:opacity-100 transition-opacity pointer-events-none" />
+                                  <button
+                                    type="button"
+                                    onClick={() => addInclusion(pkg.id, iIndex + 1)}
+                                    className="relative opacity-0 group-hover/gap:opacity-100 focus:opacity-100 transition-opacity flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium bg-white border border-primary/30 text-primary hover:bg-primary hover:text-white rounded-full shadow-xs cursor-pointer"
+                                  >
+                                    <Plus className="w-2.5 h-2.5" /> Insert here
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>

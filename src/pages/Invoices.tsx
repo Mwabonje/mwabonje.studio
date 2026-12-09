@@ -1,7 +1,7 @@
 import { PDFLoader } from "@/components/PDFLoader";
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useStore, Invoice, LineItem, Quote } from '@/store';
-import { formatInvoiceNumber, generateNextInvoiceNumber, formatDocumentFilename } from '@/lib/documentNumbering';
+import { formatInvoiceNumber, generateNextInvoiceNumber, formatDocumentFilename, formatPackageLineItemDescription, parseLineItemDescription } from '@/lib/documentNumbering';
 import { getPhotographyName, sanitizePaymentDetails, formatCapitalizedName } from '@/lib/branding';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -155,29 +155,24 @@ export function Invoices() {
     return colors[color] || 'bg-slate-900';
   };
 
-  const renderDescription = (description: string) => {
+  const renderDescription = (description: string, linkedQuote?: Quote | null) => {
     if (!description) return <div className="item-name">Item description</div>;
-    
-    // Check if description matches "Title (Item 1, Item 2)" format
-    const match = description.match(/^(.*?)\s*\((.*)\)$/);
-    if (match) {
-      const [_, title, inclusionsStr] = match;
-      const inclusions = inclusionsStr.split(/,(?![^(]*\))/).map(s => s.trim()).filter(Boolean);
+
+    const { title, inclusions } = parseLineItemDescription(description, linkedQuote);
+    if (inclusions.length > 0) {
       return (
         <div>
           <div className="item-name">{title}</div>
-          {inclusions.length > 0 && (
-            <ul className="item-desc" style={{ listStyleType: 'square', paddingLeft: '1.25rem', marginTop: '0.25rem', marginBottom: '0' }}>
-              {inclusions.map((inc, i) => (
-                <li key={i} style={{ paddingLeft: '0.25rem', marginBottom: '0.25rem' }}>{inc}</li>
-              ))}
-            </ul>
-          )}
+          <ul className="item-desc" style={{ listStyleType: 'square', paddingLeft: '1.25rem', marginTop: '0.25rem', marginBottom: '0' }}>
+            {inclusions.map((inc, i) => (
+              <li key={i} style={{ paddingLeft: '0.25rem', marginBottom: '0.25rem' }}>{inc}</li>
+            ))}
+          </ul>
         </div>
       );
     }
-    
-    return <div className="item-name">{description}</div>;
+
+    return <div className="item-name">{title}</div>;
   };
 
   const handleDuplicateInvoice = (invoice: Invoice) => {
@@ -307,7 +302,7 @@ export function Invoices() {
       setLineItems(
         quote.packages.map(pkg => ({
           id: crypto.randomUUID(),
-          description: pkg.name,
+          description: formatPackageLineItemDescription(pkg.name, pkg.inclusions),
           price: pkg.settlement,
         }))
       );
@@ -1157,7 +1152,7 @@ export function Invoices() {
                           {(previewInvoice.lineItems || []).map((item, index) => (
                             <tr key={index}>
                               <td>
-                                {renderDescription(item.description)}
+                                {renderDescription(item.description, quotes.find(q => q.id === previewInvoice.quoteId))}
                               </td>
                               <td className="center">1</td>
                               <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>KES {(item.price || 0).toLocaleString()}</td>

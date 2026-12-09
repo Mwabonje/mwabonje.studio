@@ -237,3 +237,68 @@ export function formatDocumentFilename(
   return cleanExt ? `${baseName}.${cleanExt}` : baseName;
 }
 
+/**
+ * Formats a quote package name and its inclusions into an invoice line-item description
+ * using a non-comma separator so commas inside inclusions do not split items apart.
+ */
+export function formatPackageLineItemDescription(
+  packageName: string,
+  inclusions?: string[] | null
+): string {
+  const valid = (inclusions || []).map((inc) => inc.trim()).filter(Boolean);
+  return valid.length > 0 ? `${packageName} (${valid.join(' | ')})` : packageName;
+}
+
+/**
+ * Parses an invoice/receipt line-item description into a title and inclusion list.
+ * When a linked quote is available, preserves the exact inclusion lines from the matching
+ * quote package even for legacy comma-joined descriptions.
+ */
+export function parseLineItemDescription(
+  description: string,
+  linkedQuote?: Partial<Quote> | null
+): { title: string; inclusions: string[] } {
+  if (!description) {
+    return { title: 'Item description', inclusions: [] };
+  }
+
+  const match = description.match(/^(.*?)\s*\((.*)\)$/);
+  if (!match) {
+    return { title: description, inclusions: [] };
+  }
+
+  const [, rawTitle, inclusionsStr] = match;
+  const title = rawTitle.trim();
+
+  if (linkedQuote?.packages && linkedQuote.packages.length > 0) {
+    const normalize = (val: string) => val.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normalizedInput = normalize(inclusionsStr);
+
+    const matchedPkg = linkedQuote.packages.find((pkg) => {
+      if ((pkg.name || '').trim().toLowerCase() !== title.toLowerCase()) return false;
+      const pkgInclusions = (pkg.inclusions || []).map((inc) => inc.trim()).filter(Boolean);
+      return pkgInclusions.length > 0 && normalize(pkgInclusions.join('')) === normalizedInput;
+    });
+
+    if (matchedPkg) {
+      return {
+        title,
+        inclusions: (matchedPkg.inclusions || []).map((inc) => inc.trim()).filter(Boolean),
+      };
+    }
+  }
+
+  if (inclusionsStr.includes('|')) {
+    return {
+      title,
+      inclusions: inclusionsStr.split(/\s*\|\s*/).map((s) => s.trim()).filter(Boolean),
+    };
+  }
+
+  return {
+    title,
+    inclusions: inclusionsStr.split(/,(?![^(]*\))/).map((s) => s.trim()).filter(Boolean),
+  };
+}
+
+

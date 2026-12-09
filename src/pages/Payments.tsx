@@ -1,7 +1,7 @@
 import { PDFLoader } from "@/components/PDFLoader";
 import React, { useState, useRef, useMemo } from 'react';
 import { useStore, Payment, CollaboratorSplit } from '@/store';
-import { formatReceiptNumber, formatInvoiceNumber, formatDocumentFilename } from '@/lib/documentNumbering';
+import { formatReceiptNumber, formatInvoiceNumber, formatDocumentFilename, parseLineItemDescription } from '@/lib/documentNumbering';
 import { getPhotographyName, sanitizePaymentDetails, formatCapitalizedName } from '@/lib/branding';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1060,26 +1060,23 @@ export function Payments() {
                     
                   const balance = invoice ? invoice.totalAmount - (previousAmountPaid + previewPayment.amount) : 0;
                   
+                  const linkedQuote = invoice?.quoteId ? quotes.find(q => q.id === invoice.quoteId) : undefined;
                   const renderDescription = (description: string) => {
                     if (!description) return <div className="item-name">Item description</div>;
-                    const match = description.match(/^(.*?)\s*\((.*)\)$/);
-                    if (match) {
-                      const [_, title, inclusionsStr] = match;
-                      const inclusions = inclusionsStr.split(/,(?![^(]*\))/).map((s: string) => s.trim()).filter(Boolean);
+                    const { title, inclusions } = parseLineItemDescription(description, linkedQuote);
+                    if (inclusions.length > 0) {
                       return (
                         <>
                           <div className="item-name">{title}</div>
-                          {inclusions.length > 0 && (
-                            <ul className="item-desc" style={{ listStyleType: 'square', paddingLeft: '1.25rem', marginTop: '0.25rem', marginBottom: '0' }}>
-                              {inclusions.map((inc, i) => (
-                                <li key={i} style={{ paddingLeft: '0.25rem', marginBottom: '0.25rem' }}>{inc}</li>
-                              ))}
-                            </ul>
-                          )}
+                          <ul className="item-desc" style={{ listStyleType: 'square', paddingLeft: '1.25rem', marginTop: '0.25rem', marginBottom: '0' }}>
+                            {inclusions.map((inc, i) => (
+                              <li key={i} style={{ paddingLeft: '0.25rem', marginBottom: '0.25rem' }}>{inc}</li>
+                            ))}
+                          </ul>
                         </>
                       );
                     }
-                    return <div className="item-name">{description}</div>;
+                    return <div className="item-name">{title}</div>;
                   };
 
                   return (

@@ -8,7 +8,7 @@ import { format } from 'date-fns';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { getResolvedTheme } from '@/lib/theme';
-import { formatInvoiceNumber, formatDocumentFilename } from '@/lib/documentNumbering';
+import { formatInvoiceNumber, formatDocumentFilename, parseLineItemDescription } from '@/lib/documentNumbering';
 import { getPhotographyName, sanitizePaymentDetails, formatCapitalizedName } from '@/lib/branding';
 
 import { formatPhoneNumber } from '@/lib/utils';
@@ -164,27 +164,22 @@ export function SharedInvoice() {
 
   const renderDescription = (description: string) => {
     if (!description) return <div className="item-name">Item description</div>;
-    
-    // Check if description matches "Title (Item 1, Item 2)" format
-    const match = description.match(/^(.*?)\s*\((.*)\)$/);
-    if (match) {
-      const [_, title, inclusionsStr] = match;
-      const inclusions = inclusionsStr.split(/,(?![^(]*\))/).map(s => s.trim()).filter(Boolean);
+
+    const { title, inclusions } = parseLineItemDescription(description, quote);
+    if (inclusions.length > 0) {
       return (
         <div>
           <div className="item-name">{title}</div>
-          {inclusions.length > 0 && (
-            <ul className="item-desc" style={{ listStyleType: 'square', paddingLeft: '1.25rem', marginTop: '0.25rem', marginBottom: '0' }}>
-              {inclusions.map((inc, i) => (
-                <li key={i} style={{ paddingLeft: '0.25rem', marginBottom: '0.25rem' }}>{inc}</li>
-              ))}
-            </ul>
-          )}
+          <ul className="item-desc" style={{ listStyleType: 'square', paddingLeft: '1.25rem', marginTop: '0.25rem', marginBottom: '0' }}>
+            {inclusions.map((inc, i) => (
+              <li key={i} style={{ paddingLeft: '0.25rem', marginBottom: '0.25rem' }}>{inc}</li>
+            ))}
+          </ul>
         </div>
       );
     }
-    
-    return <div className="item-name">{description}</div>;
+
+    return <div className="item-name">{title}</div>;
   };
 
   const handleDownloadPDF = async () => {
