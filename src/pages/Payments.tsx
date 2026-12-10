@@ -1225,7 +1225,7 @@ export function Payments() {
 
                         {/* THANK YOU */}
                         <div className="thankyou">
-                          <div className="thankyou-heading">Thank you, {client?.name ? client.name.split(' ')[0] : 'Client'}.</div>
+                          <div className="thankyou-heading">Thank you, {client?.name?.trim() ? client.name.trim().split(/\s+/)[0] : 'Client'}.</div>
                           <div className="thankyou-body">
                             {balance > 0 ? (
                               <>
@@ -1255,49 +1255,69 @@ export function Payments() {
                         </div>
 
                         {/* STAMPS */}
-                        {balance <= 0 ? (
-                          <div style={{
-                            position: 'absolute',
-                            bottom: '150px',
-                            right: '60px',
-                            transform: 'rotate(-12deg)',
-                            border: '8px solid #16a34a',
-                            color: '#16a34a',
-                            padding: '16px 32px',
-                            borderRadius: '12px',
-                            fontSize: '48px',
-                            fontWeight: '900',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.15em',
-                            opacity: 0.2,
-                            pointerEvents: 'none',
-                            userSelect: 'none',
-                            zIndex: 10
-                          }}>
-                            PAID IN FULL
-                          </div>
-                        ) : invoice.amountPaid > 0 ? (
-                          <div style={{
-                            position: 'absolute',
-                            bottom: '150px',
-                            right: '60px',
-                            transform: 'rotate(-12deg)',
-                            border: '8px solid #f97316',
-                            color: '#f97316',
-                            padding: '16px 32px',
-                            borderRadius: '12px',
-                            fontSize: '48px',
-                            fontWeight: '900',
-                            textTransform: 'uppercase',
-                            letterSpacing: '0.15em',
-                            opacity: 0.2,
-                            pointerEvents: 'none',
-                            userSelect: 'none',
-                            zIndex: 10
-                          }}>
-                            PARTIALLY PAID
-                          </div>
-                        ) : null}
+                        {(() => {
+                          const totalPaidSoFar = previousAmountPaid + previewPayment.amount;
+                          const isPaidInFull = balance <= 0;
+                          const isPartiallyPaid = !isPaidInFull && (totalPaidSoFar > 0 || (invoice?.amountPaid || 0) > 0);
+
+                          if (!isPaidInFull && !isPartiallyPaid) return null;
+
+                          const stampLabel = isPaidInFull ? 'PAID IN FULL' : 'PARTIALLY PAID';
+                          const stampColor = isPaidInFull ? '#16a34a' : '#f97316';
+                          const parsedDate = previewPayment.date ? new Date(previewPayment.date) : null;
+                          const stampDate = parsedDate && !isNaN(parsedDate.getTime())
+                            ? format(parsedDate, 'dd MMM yyyy').toUpperCase()
+                            : '';
+
+                          return (
+                            <div style={{
+                              position: 'absolute',
+                              bottom: '150px',
+                              right: '60px',
+                              transform: 'rotate(-12deg)',
+                              border: `8px solid ${stampColor}`,
+                              color: stampColor,
+                              padding: '6px',
+                              borderRadius: '12px',
+                              opacity: 0.2,
+                              pointerEvents: 'none',
+                              userSelect: 'none',
+                              zIndex: 10,
+                            }}>
+                              <div style={{
+                                border: `2px solid ${stampColor}`,
+                                borderRadius: '6px',
+                                padding: '12px 28px',
+                                textAlign: 'center',
+                              }}>
+                                <div style={{
+                                  fontSize: '48px',
+                                  fontWeight: '900',
+                                  textTransform: 'uppercase',
+                                  letterSpacing: '0.15em',
+                                  lineHeight: 1.08,
+                                }}>
+                                  {stampLabel}
+                                </div>
+                                {stampDate && (
+                                  <div style={{
+                                    borderTop: `3px solid ${stampColor}`,
+                                    marginTop: '10px',
+                                    paddingTop: '8px',
+                                    fontSize: '18px',
+                                    fontWeight: '800',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.22em',
+                                    lineHeight: 1.2,
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}>
+                                    {stampDate}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* FOOTER */}
                         <footer className="footer">
