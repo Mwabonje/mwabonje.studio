@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, Trash2, Download, Edit, Eye, ArrowUpDown, ArrowUp, ArrowDown, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Download, Edit, Eye, ArrowUpDown, ArrowUp, ArrowDown, Loader2, Search, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { getResolvedTheme } from '@/lib/theme';
 import jsPDF from 'jspdf';
@@ -30,6 +30,7 @@ export function Payments() {
   const [sortField, setSortField] = useState<'date' | 'amount' | 'method'>('date');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   
   const [formData, setFormData] = useState({
     invoiceId: '',
@@ -266,35 +267,87 @@ export function Payments() {
   };
 
   const sortedPayments = useMemo(() => {
-    return [...payments].sort((a, b) => {
-      let comparison = 0;
-      if (sortField === 'date') {
-        const dateA = new Date(a.date).getTime();
-        const dateB = new Date(b.date).getTime();
-        comparison = dateA - dateB;
-      } else if (sortField === 'amount') {
-        comparison = a.amount - b.amount;
-      } else if (sortField === 'method') {
-        comparison = a.method.localeCompare(b.method);
-      }
-      
-      if (comparison === 0) {
-        return b.id.localeCompare(a.id);
-      }
-      
-      return sortDirection === 'asc' ? comparison : -comparison;
-    });
-  }, [payments, sortField, sortDirection]);
+    const query = searchQuery.trim().toLowerCase();
+
+    return [...payments]
+      .filter((payment) => {
+        if (!query) return true;
+        const invoice = invoices.find((i) => i.id === payment.invoiceId);
+        const project = projects.find((p) => p.id === invoice?.projectId);
+        const client = clients.find((c) => c.id === invoice?.clientId);
+        const linkedQuote = invoice?.quoteId ? quotes.find((q) => q.id === invoice.quoteId) : undefined;
+
+        const receiptNo = formatReceiptNumber(payment).toLowerCase();
+        const invoiceNo = invoice ? formatInvoiceNumber(invoice, linkedQuote, quotes).toLowerCase() : '';
+        const clientName = (client?.name || '').toLowerCase();
+        const projectTitle = (project?.title || '').toLowerCase();
+        const reference = (payment.reference || '').toLowerCase();
+        const method = payment.method.toLowerCase();
+        const amountStr = String(payment.amount);
+        const dateLabel = payment.date ? format(new Date(payment.date), 'MMM d, yyyy').toLowerCase() : '';
+
+        return (
+          receiptNo.includes(query) ||
+          invoiceNo.includes(query) ||
+          clientName.includes(query) ||
+          projectTitle.includes(query) ||
+          reference.includes(query) ||
+          method.includes(query) ||
+          amountStr.includes(query) ||
+          dateLabel.includes(query)
+        );
+      })
+      .sort((a, b) => {
+        let comparison = 0;
+        if (sortField === 'date') {
+          const dateA = new Date(a.date).getTime();
+          const dateB = new Date(b.date).getTime();
+          comparison = dateA - dateB;
+        } else if (sortField === 'amount') {
+          comparison = a.amount - b.amount;
+        } else if (sortField === 'method') {
+          comparison = a.method.localeCompare(b.method);
+        }
+
+        if (comparison === 0) {
+          return b.id.localeCompare(a.id);
+        }
+
+        return sortDirection === 'asc' ? comparison : -comparison;
+      });
+  }, [payments, invoices, projects, clients, quotes, searchQuery, sortField, sortDirection]);
 
   return (
     <div className="space-y-6">
       <PDFLoader isGenerating={isGeneratingPDF} />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <h2 className="text-2xl font-semibold tracking-tight">Payments & Receipts</h2>
-        <Button onClick={() => handleOpenDialog()} className="bg-primary text-primary-foreground hover:bg-primary/90 w-full sm:w-auto">
-          <Plus className="w-4 h-4 mr-2" />
-          Record Payment
-        </Button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative w-full sm:w-[270px]">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <Input
+              type="text"
+              placeholder="Search receipt #, client, project, or ref..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 pr-8 w-full"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear payment search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <Button onClick={() => handleOpenDialog()} className="bg-primary text-primary-foreground hover:bg-primary/90 w-full sm:w-auto shrink-0">
+            <Plus className="w-4 h-4 mr-2" />
+            Record Payment
+          </Button>
+        </div>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogContent>
             <DialogHeader>
@@ -1379,7 +1432,9 @@ export function Payments() {
       <div className="block md:hidden space-y-3">
         {sortedPayments.length === 0 ? (
           <div className="bg-white dark:bg-card rounded-xl border p-8 text-center text-muted-foreground shadow-sm">
-            No payments recorded yet.
+            {searchQuery.trim()
+              ? `No payments matching "${searchQuery.trim()}".`
+              : "No payments recorded yet."}
           </div>
         ) : (
           sortedPayments.map((payment) => {
@@ -1525,7 +1580,9 @@ export function Payments() {
               {sortedPayments.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                    No payments recorded yet.
+                    {searchQuery.trim()
+                      ? `No payments matching "${searchQuery.trim()}".`
+                      : "No payments recorded yet."}
                   </TableCell>
                 </TableRow>
               ) : (

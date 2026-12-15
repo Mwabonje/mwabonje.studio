@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Edit, Trash2, FileText, CheckCircle2, AlertCircle, ExternalLink, Download, Copy, Loader2, MoreHorizontal } from 'lucide-react';
+import { Plus, Edit, Trash2, FileText, CheckCircle2, AlertCircle, ExternalLink, Download, Copy, Loader2, MoreHorizontal, Search, X } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +41,7 @@ export function Invoices() {
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [invoiceToDelete, setInvoiceToDelete] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
   const invoiceRef = useRef<HTMLDivElement>(null);
   const [pendingAction, setPendingAction] = useState<{
     type: "duplicate" | "edit";
@@ -367,15 +368,37 @@ export function Invoices() {
   };
 
   const displayInvoices = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
     return [...invoices]
       .filter((invoice) => {
-        if (invoice.quoteId && invoice.quoteId !== "none") {
-          const quote = quotes.find((q) => q.id === invoice.quoteId);
-          if (quote && quote.status === "declined") {
-            return false;
-          }
+        const linkedQuote = invoice.quoteId && invoice.quoteId !== "none"
+          ? quotes.find((q) => q.id === invoice.quoteId)
+          : undefined;
+        if (linkedQuote && linkedQuote.status === "declined") {
+          return false;
         }
-        return true;
+        if (!query) return true;
+
+        const project = projects.find((p) => p.id === invoice.projectId);
+        const client = clients.find((c) => c.id === invoice.clientId);
+        const invoiceNumber = formatInvoiceNumber(invoice, linkedQuote, quotes).toLowerCase();
+        const clientName = (client?.name || "").toLowerCase();
+        const clientPhone = (client?.phone || "").toLowerCase();
+        const clientEmail = (client?.email || "").toLowerCase();
+        const projectTitle = (project?.title || "").toLowerCase();
+        const statusLabel = invoice.status.replace("_", " ").toLowerCase();
+        const dueLabel = invoice.dueDate ? format(new Date(invoice.dueDate), "MMM d, yyyy").toLowerCase() : "";
+
+        return (
+          invoiceNumber.includes(query) ||
+          clientName.includes(query) ||
+          clientPhone.includes(query) ||
+          clientEmail.includes(query) ||
+          projectTitle.includes(query) ||
+          statusLabel.includes(query) ||
+          dueLabel.includes(query)
+        );
       })
       .sort((a, b) => {
         const dateA = new Date(a.date).getTime();
@@ -383,18 +406,39 @@ export function Invoices() {
         if (dateB !== dateA) return dateB - dateA;
         return b.id.localeCompare(a.id);
       });
-  }, [invoices, quotes]);
+  }, [invoices, quotes, projects, clients, searchQuery]);
 
   return (
     <div className="space-y-6">
       <PDFLoader isGenerating={isGeneratingPDF} />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <h2 className="text-2xl font-semibold tracking-tight">Invoices</h2>
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogTrigger render={<Button onClick={() => handleOpenDialog()} className="bg-primary text-primary-foreground hover:bg-primary/90 w-full sm:w-auto" />}>
-            <Plus className="w-4 h-4 mr-2" />
-            Create Invoice
-          </DialogTrigger>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative w-full sm:w-[260px]">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            <Input
+              type="text"
+              placeholder="Search invoice #, client, or project..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 pr-8 w-full"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear invoice search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+            <DialogTrigger render={<Button onClick={() => handleOpenDialog()} className="bg-primary text-primary-foreground hover:bg-primary/90 w-full sm:w-auto shrink-0" />}>
+              <Plus className="w-4 h-4 mr-2" />
+              Create Invoice
+            </DialogTrigger>
           <DialogContent className="w-[95vw] sm:max-w-3xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{editingInvoice ? 'Edit Invoice' : 'Create New Invoice'}</DialogTitle>
@@ -542,6 +586,7 @@ export function Invoices() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
 
         <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
           <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto p-0 gap-0 bg-slate-50">
@@ -1265,7 +1310,9 @@ export function Invoices() {
       <div className="block md:hidden space-y-3">
         {displayInvoices.length === 0 ? (
           <div className="bg-white dark:bg-card rounded-xl border p-8 text-center text-muted-foreground shadow-sm">
-            No invoices found. Create one to get started.
+            {searchQuery.trim()
+              ? `No invoices matching "${searchQuery.trim()}".`
+              : "No invoices found. Create one to get started."}
           </div>
         ) : (
           displayInvoices.map((invoice) => {
@@ -1426,7 +1473,9 @@ export function Invoices() {
               {displayInvoices.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                    No invoices found. Create one to get started.
+                    {searchQuery.trim()
+                      ? `No invoices matching "${searchQuery.trim()}".`
+                      : "No invoices found. Create one to get started."}
                   </TableCell>
                 </TableRow>
               ) : (
