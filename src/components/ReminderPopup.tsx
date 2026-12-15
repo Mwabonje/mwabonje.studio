@@ -223,8 +223,20 @@ export function ReminderPopup() {
   const isNssf = currentReminder.category === 'NSSF';
 
   return (
-    <Dialog open={activeReminders.length > 0} onOpenChange={(open) => { if (!open && currentReminder) handleDismiss(currentReminder); }}>
-      <DialogContent className="sm:max-w-md" onInteractOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
+    <Dialog
+      open={activeReminders.length > 0}
+      disablePointerDismissal
+      onOpenChange={(open, eventDetails) => {
+        if (!open) {
+          if (eventDetails.reason === 'outside-press' || eventDetails.reason === 'escape-key') {
+            eventDetails.cancel();
+            return;
+          }
+          if (currentReminder) handleDismiss(currentReminder);
+        }
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <div className={`mx-auto w-12 h-12 ${isNssf ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-primary/10 text-primary'} rounded-full flex items-center justify-center mb-3`}>
             {isNssf ? <ShieldCheck className="w-6 h-6" /> : <Bell className="w-6 h-6" />}

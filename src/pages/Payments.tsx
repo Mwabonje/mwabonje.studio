@@ -1277,41 +1277,64 @@ export function Payments() {
                               transform: 'rotate(-12deg)',
                               border: `8px solid ${stampColor}`,
                               color: stampColor,
-                              padding: '6px',
+                              padding: '5px',
                               borderRadius: '12px',
                               opacity: 0.2,
+                              mixBlendMode: 'multiply',
                               pointerEvents: 'none',
                               userSelect: 'none',
                               zIndex: 10,
                             }}>
                               <div style={{
-                                border: `2px solid ${stampColor}`,
-                                borderRadius: '6px',
-                                padding: '12px 28px',
+                                border: `1px solid ${stampColor}`,
+                                borderRadius: '7px',
+                                padding: '14px 30px 12px',
                                 textAlign: 'center',
                               }}>
                                 <div style={{
+                                  fontFamily: "'Cormorant Garamond', Georgia, serif",
                                   fontSize: '48px',
-                                  fontWeight: '900',
+                                  fontWeight: 600,
                                   textTransform: 'uppercase',
                                   letterSpacing: '0.15em',
-                                  lineHeight: 1.08,
+                                  lineHeight: 1.05,
                                 }}>
                                   {stampLabel}
                                 </div>
                                 {stampDate && (
                                   <div style={{
-                                    borderTop: `3px solid ${stampColor}`,
+                                    borderTop: `1px solid ${stampColor}`,
                                     marginTop: '10px',
                                     paddingTop: '8px',
-                                    fontSize: '18px',
-                                    fontWeight: '800',
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.22em',
-                                    lineHeight: 1.2,
-                                    fontVariantNumeric: 'tabular-nums',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: '12px',
                                   }}>
-                                    {stampDate}
+                                    <span style={{
+                                      width: '22px',
+                                      height: '1px',
+                                      backgroundColor: stampColor,
+                                      opacity: 0.7,
+                                    }} />
+                                    <span style={{
+                                      fontFamily: "'Jost', 'Poppins', sans-serif",
+                                      fontSize: '15px',
+                                      fontWeight: 600,
+                                      textTransform: 'uppercase',
+                                      letterSpacing: '0.24em',
+                                      lineHeight: 1.2,
+                                      fontVariantNumeric: 'tabular-nums',
+                                      whiteSpace: 'nowrap',
+                                    }}>
+                                      {stampDate}
+                                    </span>
+                                    <span style={{
+                                      width: '22px',
+                                      height: '1px',
+                                      backgroundColor: stampColor,
+                                      opacity: 0.7,
+                                    }} />
                                   </div>
                                 )}
                               </div>
