@@ -97,6 +97,40 @@ import { getResolvedTheme } from '@/lib/theme';
 import { toast } from "sonner";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 
+const DEFAULT_PACKAGE_NAMES = [
+  "Basic Package",
+  "Standard Package",
+  "Premium Package",
+] as const;
+
+const getDefaultPackageName = (existingPackages: QuotePackage[]): string => {
+  const index = existingPackages.length;
+  if (index >= DEFAULT_PACKAGE_NAMES.length) {
+    return `Package ${index + 1}`;
+  }
+
+  const preferredName = DEFAULT_PACKAGE_NAMES[index];
+  const existingNames = new Set(
+    existingPackages.map((pkg) => pkg.name.trim().toLowerCase()),
+  );
+
+  if (!existingNames.has(preferredName.toLowerCase())) {
+    return preferredName;
+  }
+
+  const nextAvailable = DEFAULT_PACKAGE_NAMES.find(
+    (name) => !existingNames.has(name.toLowerCase()),
+  );
+  return nextAvailable || `Package ${index + 1}`;
+};
+
+const createDefaultPackage = (existingPackages: QuotePackage[]): QuotePackage => ({
+  id: crypto.randomUUID(),
+  name: getDefaultPackageName(existingPackages),
+  inclusions: [""],
+  settlement: 0,
+});
+
 export function Quotes() {
   const quoteRef = useRef<HTMLDivElement>(null);
   
@@ -423,7 +457,7 @@ export function Quotes() {
             ...defaultFormData,
             quoteNumber: generateQuoteNumber(),
           });
-          setPackages([]);
+          setPackages([createDefaultPackage([])]);
           setDeliverableTasks([]);
         }
       } else {
@@ -431,7 +465,7 @@ export function Quotes() {
           ...defaultFormData,
           quoteNumber: generateQuoteNumber(),
         });
-        setPackages([]);
+        setPackages([createDefaultPackage([])]);
         setDeliverableTasks([]);
       }
     }
@@ -1045,15 +1079,7 @@ export function Quotes() {
   };
 
   const addPackage = () => {
-    setPackages([
-      ...packages,
-      {
-        id: crypto.randomUUID(),
-        name: `Package ${packages.length + 1}`,
-        inclusions: [""],
-        settlement: 0,
-      },
-    ]);
+    setPackages((prev) => [...prev, createDefaultPackage(prev)]);
   };
 
   const updatePackage = (id: string, field: keyof QuotePackage, value: any) => {
@@ -2156,6 +2182,7 @@ export function Quotes() {
                           </span>
                           <Input
                             value={pkg.name}
+                            placeholder={DEFAULT_PACKAGE_NAMES[pIndex] || `Package ${pIndex + 1}`}
                             onChange={(e) =>
                               updatePackage(pkg.id, "name", e.target.value)
                             }
@@ -2380,7 +2407,7 @@ export function Quotes() {
                       {/* Package Card Footer: Add New Package */}
                       <div className="bg-slate-50/80 px-6 py-3.5 border-t flex items-center justify-between">
                         <span className="text-xs font-semibold text-slate-500">
-                          #{pIndex + 1} {pkg.name || "Package"}
+                          #{pIndex + 1} {pkg.name || DEFAULT_PACKAGE_NAMES[pIndex] || "Package"}
                         </span>
                         <Button
                           type="button"
@@ -3192,7 +3219,7 @@ export function Quotes() {
                               )}
                               <div className="package-header w-full">
                                 <div className={`package-tier ${!isFeatured && (pkg.name || "").length > 21 ? "package-tier-compact" : ""}`}>
-                                  {pkg.name || `Package ${index + 1}`}
+                                  {pkg.name || DEFAULT_PACKAGE_NAMES[index] || `Package ${index + 1}`}
                                 </div>
                                 <div className="package-price">
                                   <span>Ksh</span>

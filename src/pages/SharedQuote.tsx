@@ -624,7 +624,7 @@ export function SharedQuote() {
                         )}
                         <div className="package-header w-full">
                           <div className={`package-tier ${!isFeatured && (pkg.name || "").length > 21 ? "package-tier-compact" : ""}`}>
-                            {pkg.name || `Package ${index + 1}`}
+                            {pkg.name || ["Basic Package", "Standard Package", "Premium Package"][index] || `Package ${index + 1}`}
                           </div>
                           <div className="package-price">
                             <span>Ksh</span>
