@@ -143,6 +143,37 @@
       },
       "required": ["id", "projectId", "totalAmount", "status", "uid"]
     },
+    "QuoteTemplate": {
+      "title": "QuoteTemplate",
+      "description": "Reusable quote template belonging to an authenticated user account",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "projectTitle": { "type": "string" },
+        "shootingTime": { "type": "string" },
+        "photographers": { "type": "string" },
+        "quoteValidity": { "type": "string" },
+        "packages": { "type": "array" },
+        "note": { "type": "string" },
+        "hasCommercialLicense": { "type": "boolean" },
+        "retainerClause": { "type": "string" },
+        "fulfillmentSchedule": { "type": "string" },
+        "usageLicense": { "type": "string" },
+        "usageRights": { "type": "string" },
+        "transportLogistics": { "type": "string" },
+        "cancellationRescheduling": { "type": "string" },
+        "weatherConditions": { "type": "string" },
+        "selectionAndStorage": { "type": "string" },
+        "deliverablesSubTitle": { "type": "string" },
+        "deliverablesTitle": { "type": "string" },
+        "deliverablesPrice": { "type": "number" },
+        "deliverablesNote": { "type": "string" },
+        "deliverableTasks": { "type": "array" },
+        "uid": { "type": "string" }
+      },
+      "required": ["id", "name", "projectTitle", "packages", "uid"]
+    },
     "Invoice": {
       "title": "Invoice",
       "description": "An invoice for a project",
@@ -306,6 +337,10 @@
     "/users/{userId}/quotes/{quoteId}": {
       "schema": { "$ref": "#/entities/Quote" },
       "description": "Quotes belonging to a user (viewable publicly by clients via share link)"
+    },
+    "/users/{userId}/quote_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/QuoteTemplate" },
+      "description": "Private reusable quote templates filtered by user account UID"
     },
     "/users/{userId}/invoices/{invoiceId}": {
       "schema": { "$ref": "#/entities/Invoice" },

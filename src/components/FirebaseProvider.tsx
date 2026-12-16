@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
-import { useStore, touchUserActivity, Client, Project, Quote, Invoice, Payment, Settings, Feedback, defaultSettings } from '../store';
+import { useStore, touchUserActivity, Client, Project, Quote, QuoteTemplate, Invoice, Payment, Settings, Feedback, defaultSettings } from '../store';
 import { isSuperUser } from '../lib/auth-utils';
 
 export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -96,6 +96,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           clients: [],
           projects: [],
           projectTemplates: [],
+          quoteTemplates: [],
           quotes: [],
           invoices: [],
           payments: [],
@@ -132,6 +133,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         clients: [],
         projects: [],
         projectTemplates: [],
+        quoteTemplates: [],
         quotes: [],
         invoices: [],
         payments: [],
@@ -147,6 +149,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       clients: [],
       projects: [],
       projectTemplates: [],
+      quoteTemplates: [],
       quotes: [],
       invoices: [],
       payments: [],
@@ -174,6 +177,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       useStore.setState({ projectTemplates });
     }, (error) => {
       console.error("Firebase project templates error:", error);
+    });
+
+    const unsubQuoteTemplates = onSnapshot(query(collection(db, `users/${userId}/quote_templates`)), (snapshot) => {
+      const quoteTemplates = snapshot.docs.map((doc) => doc.data() as QuoteTemplate);
+      useStore.setState({ quoteTemplates });
+    }, (error) => {
+      console.error("Firebase quote templates error:", error);
     });
 
     const unsubQuotes = onSnapshot(query(collection(db, `users/${userId}/quotes`)), (snapshot) => {
@@ -341,6 +351,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubClients();
       unsubProjects();
       unsubProjectTemplates();
+      unsubQuoteTemplates();
       unsubQuotes();
       unsubInvoices();
       unsubPayments();

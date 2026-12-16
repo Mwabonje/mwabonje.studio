@@ -1,7 +1,7 @@
 import { PDFLoader } from "@/components/PDFLoader";
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { useStore, Quote, QuotePackage, QuoteDeliverableTask } from "@/store";
+import { useStore, Quote, QuotePackage, QuoteDeliverableTask, QuoteTemplate } from "@/store";
 import { formatQuoteNumber, generateNextQuoteNumber, generateQuoteRevisionNumber, formatDocumentFilename, formatPackageLineItemDescription } from "@/lib/documentNumbering";
 import { getPhotographyName, getPhotographyLegalName, sanitizeTermsText, sanitizePaymentDetails, getDefaultQuoteTerms } from "@/lib/branding";
 import { NDA } from "@/components/NDA";
@@ -69,6 +69,8 @@ import {
   Clock,
   AlertTriangle,
   MoreHorizontal,
+  LayoutTemplate,
+  BookmarkPlus,
 } from "lucide-react";
 import { format } from "date-fns";
 import { ActionTooltip } from "@/components/ui/tooltip";
@@ -131,6 +133,59 @@ const createDefaultPackage = (existingPackages: QuotePackage[]): QuotePackage =>
   settlement: 0,
 });
 
+type QuoteTemplateItem = QuoteTemplate & { isBuiltIn?: boolean };
+
+const BUILT_IN_QUOTE_TEMPLATES: QuoteTemplateItem[] = [
+  {
+    id: "builtin_couple_proposal",
+    name: "Couple / Proposal Photoshoot",
+    isBuiltIn: true,
+    projectTitle: "Couple / Proposal Photoshoot",
+    shootingTime: "16:30 - 18:30",
+    photographers: "1 Lead Photographer",
+    packages: [
+      {
+        id: "couple-basic",
+        name: "Basic Package",
+        inclusions: [
+          "1 hour photography session at one agreed outdoor or resort location",
+          "Pre-shoot planning and discreet proposal positioning coordination",
+          "30 professionally edited high-resolution digital images",
+          "Private online gallery for viewing and digital download",
+        ],
+        settlement: 15000,
+      },
+      {
+        id: "couple-standard",
+        name: "Standard Package",
+        isMostPopular: true,
+        inclusions: [
+          "Up to 2 hours of photography coverage (proposal moment and couple portraits)",
+          "Pre-shoot planning, timing cue, and discreet location coordination",
+          "60 professionally edited high-resolution digital images",
+          "Short vertical highlight clip for social sharing",
+          "Private online gallery for viewing and digital download",
+        ],
+        settlement: 25000,
+      },
+      {
+        id: "couple-premium",
+        name: "Premium Package",
+        inclusions: [
+          "Up to 3 hours of full photography and highlight video coverage",
+          "Pre-shoot consultation, location scouting, and secret proposal coordination",
+          "100+ professionally edited high-resolution digital images",
+          "Edited 60–90 second cinematic couple / proposal highlight video",
+          "Priority 24-hour sneak peek delivery (10 edited photos)",
+          "Private online gallery for viewing and digital download",
+        ],
+        settlement: 40000,
+      },
+    ],
+    note: "We coordinate discreetly ahead of arrival so the surprise moment is captured naturally before transitioning into relaxed couple portraits.",
+  },
+];
+
 export function Quotes() {
   const quoteRef = useRef<HTMLDivElement>(null);
   
@@ -144,6 +199,7 @@ export function Quotes() {
 
   const {
     quotes,
+    quoteTemplates,
     clients,
     projects,
     invoices,
@@ -151,6 +207,9 @@ export function Quotes() {
     addQuote,
     updateQuote,
     deleteQuote,
+    addQuoteTemplate,
+    updateQuoteTemplate,
+    deleteQuoteTemplate,
     addClient,
     updateClient,
     addProject,
@@ -159,6 +218,12 @@ export function Quotes() {
     updateInvoice,
     deleteInvoice,
   } = useStore();
+  const [isTemplatesDialogOpen, setIsTemplatesDialogOpen] = useState(false);
+  const [isSaveTemplateDialogOpen, setIsSaveTemplateDialogOpen] = useState(false);
+  const [templateNameInput, setTemplateNameInput] = useState("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  const [templateSourcePayload, setTemplateSourcePayload] = useState<Omit<QuoteTemplate, "id" | "name" | "uid"> | null>(null);
+  const [templateToDelete, setTemplateToDelete] = useState<QuoteTemplateItem | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [activePreviewQuote, setActivePreviewQuote] = useState<Quote | null>(null);
@@ -324,7 +389,159 @@ export function Quotes() {
     return colors[color] || "bg-slate-900";
   };
 
-  const handleOpenDialog = (quote?: Quote) => {
+  const availableQuoteTemplates = useMemo<QuoteTemplateItem[]>(() => {
+    const customSorted = [...quoteTemplates].sort((a, b) => a.name.localeCompare(b.name));
+    const customIds = new Set(customSorted.map((t) => t.id));
+    const customNames = new Set(customSorted.map((t) => t.name.trim().toLowerCase()));
+    const starters = BUILT_IN_QUOTE_TEMPLATES.filter(
+      (t) => !customIds.has(t.id) && !customNames.has(t.name.trim().toLowerCase()),
+    );
+    return [...starters, ...customSorted];
+  }, [quoteTemplates]);
+
+  const cloneTemplatePackages = (templatePackages: QuotePackage[]): QuotePackage[] =>
+    (templatePackages || []).map((pkg) => ({
+      ...pkg,
+      id: crypto.randomUUID(),
+      inclusions: [...(pkg.inclusions || [""])],
+      breakdown: pkg.breakdown ? pkg.breakdown.map((b) => ({ ...b })) : undefined,
+    }));
+
+  const cloneTemplateTasks = (tasks?: QuoteDeliverableTask[]): QuoteDeliverableTask[] =>
+    (tasks || []).map((task) => ({
+      ...task,
+      id: crypto.randomUUID(),
+      items: [...(task.items || [""])],
+    }));
+
+  const applyTemplateToState = (template: QuoteTemplateItem, baseForm?: typeof defaultFormData) => {
+    const targetForm = baseForm || formData;
+    setFormData({
+      ...targetForm,
+      projectTitle: template.projectTitle || targetForm.projectTitle,
+      shootingTime: template.shootingTime !== undefined ? template.shootingTime : targetForm.shootingTime,
+      photographers: template.photographers !== undefined ? template.photographers : targetForm.photographers,
+      quoteValidity: template.quoteValidity !== undefined ? template.quoteValidity : targetForm.quoteValidity,
+      note: template.note !== undefined ? template.note : targetForm.note,
+      hasCommercialLicense: template.hasCommercialLicense ?? targetForm.hasCommercialLicense,
+      retainerClause: template.retainerClause || targetForm.retainerClause,
+      fulfillmentSchedule: template.fulfillmentSchedule || targetForm.fulfillmentSchedule,
+      usageLicense: template.usageLicense || targetForm.usageLicense,
+      usageRights: template.usageRights
+        ? sanitizeTermsText(template.usageRights, photographyName)
+        : targetForm.usageRights,
+      transportLogistics: template.transportLogistics || targetForm.transportLogistics,
+      cancellationRescheduling: template.cancellationRescheduling || targetForm.cancellationRescheduling,
+      weatherConditions: template.weatherConditions
+        ? sanitizeTermsText(template.weatherConditions, photographyName)
+        : targetForm.weatherConditions,
+      selectionAndStorage: template.selectionAndStorage || targetForm.selectionAndStorage,
+      deliverablesSubTitle: template.deliverablesSubTitle ?? targetForm.deliverablesSubTitle,
+      deliverablesTitle: template.deliverablesTitle ?? targetForm.deliverablesTitle,
+      deliverablesPrice:
+        template.deliverablesPrice !== undefined
+          ? String(template.deliverablesPrice)
+          : targetForm.deliverablesPrice,
+      deliverablesNote: template.deliverablesNote ?? targetForm.deliverablesNote,
+    });
+    setPackages(
+      template.packages && template.packages.length > 0
+        ? cloneTemplatePackages(template.packages)
+        : [createDefaultPackage([])],
+    );
+    setDeliverableTasks(cloneTemplateTasks(template.deliverableTasks));
+    setSelectedTemplateId(template.id);
+  };
+
+  const openSaveTemplateModal = (sourceQuote?: Quote) => {
+    if (sourceQuote) {
+      setTemplateSourcePayload({
+        projectTitle: sourceQuote.projectTitle || "",
+        shootingTime: sourceQuote.shootingTime || "",
+        photographers: sourceQuote.photographers || "",
+        quoteValidity: sourceQuote.quoteValidity || defaultFormData.quoteValidity,
+        packages: cloneTemplatePackages(sourceQuote.packages || []),
+        note: sourceQuote.note || "",
+        hasCommercialLicense: Boolean(sourceQuote.hasCommercialLicense),
+        retainerClause: sourceQuote.retainerClause || defaultFormData.retainerClause,
+        fulfillmentSchedule: sourceQuote.fulfillmentSchedule || defaultFormData.fulfillmentSchedule,
+        usageLicense: sourceQuote.usageLicense || defaultFormData.usageLicense,
+        usageRights: sanitizeTermsText(sourceQuote.usageRights || defaultFormData.usageRights, photographyName),
+        transportLogistics: sourceQuote.transportLogistics || defaultFormData.transportLogistics,
+        cancellationRescheduling: sourceQuote.cancellationRescheduling || defaultFormData.cancellationRescheduling,
+        weatherConditions: sanitizeTermsText(sourceQuote.weatherConditions || defaultFormData.weatherConditions, photographyName),
+        selectionAndStorage: sourceQuote.selectionAndStorage || defaultFormData.selectionAndStorage,
+        deliverablesSubTitle: sourceQuote.deliverablesSubTitle || "",
+        deliverablesTitle: sourceQuote.deliverablesTitle || "",
+        deliverablesPrice: sourceQuote.deliverablesPrice ? Number(sourceQuote.deliverablesPrice) : undefined,
+        deliverablesNote: sourceQuote.deliverablesNote || "",
+        deliverableTasks: cloneTemplateTasks(sourceQuote.deliverableTasks),
+      });
+      setTemplateNameInput(sourceQuote.projectTitle || "Couple / Proposal Photoshoot");
+    } else {
+      setTemplateSourcePayload({
+        projectTitle: formData.projectTitle || "",
+        shootingTime: formData.shootingTime || "",
+        photographers: formData.photographers || "",
+        quoteValidity: formData.quoteValidity || defaultFormData.quoteValidity,
+        packages: cloneTemplatePackages(packages),
+        note: formData.note || "",
+        hasCommercialLicense: Boolean(formData.hasCommercialLicense),
+        retainerClause: formData.retainerClause || defaultFormData.retainerClause,
+        fulfillmentSchedule: formData.fulfillmentSchedule || defaultFormData.fulfillmentSchedule,
+        usageLicense: formData.usageLicense || defaultFormData.usageLicense,
+        usageRights: sanitizeTermsText(formData.usageRights, photographyName),
+        transportLogistics: formData.transportLogistics || defaultFormData.transportLogistics,
+        cancellationRescheduling: formData.cancellationRescheduling || defaultFormData.cancellationRescheduling,
+        weatherConditions: sanitizeTermsText(formData.weatherConditions, photographyName),
+        selectionAndStorage: formData.selectionAndStorage || defaultFormData.selectionAndStorage,
+        deliverablesSubTitle: formData.deliverablesSubTitle || "",
+        deliverablesTitle: formData.deliverablesTitle || "",
+        deliverablesPrice: formData.deliverablesPrice ? Number(formData.deliverablesPrice) : undefined,
+        deliverablesNote: formData.deliverablesNote || "",
+        deliverableTasks: cloneTemplateTasks(deliverableTasks),
+      });
+      setTemplateNameInput(formData.projectTitle || "Couple / Proposal Photoshoot");
+    }
+    setIsSaveTemplateDialogOpen(true);
+  };
+
+  const handleConfirmSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = templateNameInput.trim();
+    if (!trimmedName || !templateSourcePayload) return;
+
+    const existingMatch = quoteTemplates.find(
+      (t) => t.name.trim().toLowerCase() === trimmedName.toLowerCase(),
+    );
+
+    try {
+      if (existingMatch) {
+        await updateQuoteTemplate(existingMatch.id, {
+          ...templateSourcePayload,
+          name: trimmedName,
+        });
+        setSelectedTemplateId(existingMatch.id);
+        toast.success(`Template "${trimmedName}" updated`);
+      } else {
+        const newId = crypto.randomUUID();
+        await addQuoteTemplate({
+          id: newId,
+          name: trimmedName,
+          ...templateSourcePayload,
+        });
+        setSelectedTemplateId(newId);
+        toast.success(`Template "${trimmedName}" saved`);
+      }
+      setIsSaveTemplateDialogOpen(false);
+    } catch (error) {
+      console.error("Failed to save quote template:", error);
+      toast.error("Failed to save quote template");
+    }
+  };
+
+  const handleOpenDialog = (quote?: Quote, initialTemplate?: QuoteTemplateItem) => {
+    setSelectedTemplateId(initialTemplate?.id || "");
     if (quote) {
       setEditingQuote(quote);
       
@@ -429,6 +646,15 @@ export function Quotes() {
       }
     } else {
       setEditingQuote(null);
+      if (initialTemplate) {
+        const freshForm = {
+          ...defaultFormData,
+          quoteNumber: generateQuoteNumber(),
+        };
+        applyTemplateToState(initialTemplate, freshForm);
+        setIsDialogOpen(true);
+        return;
+      }
       const savedDraft = localStorage.getItem("quoteDraft");
       if (savedDraft) {
         try {
@@ -1486,8 +1712,17 @@ export function Quotes() {
             )}
           </div>
           <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsTemplatesDialogOpen(true)}
+            className="w-full sm:w-auto shrink-0 whitespace-nowrap"
+          >
+            <LayoutTemplate className="w-4 h-4 mr-2" />
+            Templates
+          </Button>
+          <Button
             onClick={() => handleOpenDialog()}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 w-full sm:w-auto shrink-0 font-medium"
+            className="bg-primary text-primary-foreground hover:bg-primary/90 w-full sm:w-auto shrink-0 font-medium whitespace-nowrap"
           >
             <Plus className="w-4 h-4 mr-2" />
             Create Quote
@@ -1530,6 +1765,52 @@ export function Quotes() {
                   onSubmit={handleSubmit}
                   className="p-4 sm:p-6 space-y-6 sm:space-y-8"
                 >
+                {/* Quote Template Selector & Save */}
+                <div className="bg-white px-4 py-3.5 rounded-xl border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <LayoutTemplate className="w-4 h-4 text-primary" />
+                      <span className="text-xs font-bold tracking-wider uppercase text-slate-700 whitespace-nowrap">
+                        Quote Template
+                      </span>
+                    </div>
+                    <Select
+                      value={selectedTemplateId}
+                      onValueChange={(val) => {
+                        if (!val) return;
+                        const tpl = availableQuoteTemplates.find((t) => t.id === val);
+                        if (tpl) {
+                          applyTemplateToState(tpl);
+                          toast.success(`Applied "${tpl.name}" template`);
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-full sm:max-w-[300px] h-9 text-sm">
+                        <SelectValue placeholder="Choose a template (e.g. Couple / Proposal)">
+                          {availableQuoteTemplates.find((t) => t.id === selectedTemplateId)?.name}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableQuoteTemplates.map((tpl) => (
+                          <SelectItem key={tpl.id} value={tpl.id}>
+                            {tpl.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSaveTemplateModal()}
+                    className="shrink-0 whitespace-nowrap"
+                  >
+                    <BookmarkPlus className="w-4 h-4 mr-1.5 text-primary" />
+                    Save as Template
+                  </Button>
+                </div>
+
                 {/* Client Information & Quote Details Card */}
                 <div className="bg-white p-4 sm:p-6 rounded-xl border shadow-sm space-y-6 sm:space-y-8">
                   {/* Client Information */}
@@ -3945,6 +4226,13 @@ export function Quotes() {
                                   <Copy className="w-4 h-4 mr-2.5 text-slate-600" />
                                   Create Revision
                                 </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => openSaveTemplateModal(quote)}
+                                  className="cursor-pointer py-2"
+                                >
+                                  <BookmarkPlus className="w-4 h-4 mr-2.5 text-primary" />
+                                  Save as Quote Template
+                                </DropdownMenuItem>
 
                                 {quote.status !== "approved" && quote.status !== "declined" && (
                                   <>
@@ -4170,6 +4458,156 @@ export function Quotes() {
         }
         confirmText="Proceed"
         isDestructive={false}
+      />
+
+      {/* Manage Quote Templates Dialog */}
+      <Dialog open={isTemplatesDialogOpen} onOpenChange={setIsTemplatesDialogOpen}>
+        <DialogContent className="w-[95vw] sm:max-w-xl max-h-[85vh] overflow-y-auto overflow-x-hidden">
+          <DialogHeader className="min-w-0 pr-6">
+            <DialogTitle className="text-lg font-semibold">Quote Templates</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground min-w-0">
+            Start a new quote from a saved preset, or save any quote as a template to update or add your own defaults.
+          </p>
+          <div className="space-y-2.5 pt-2 min-w-0 w-full">
+            {availableQuoteTemplates.map((tpl) => {
+              const packageCount = tpl.packages?.length || 0;
+              const showDistinctTitle =
+                tpl.projectTitle &&
+                tpl.projectTitle.trim().toLowerCase() !== tpl.name.trim().toLowerCase();
+              return (
+                <div
+                  key={tpl.id}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-slate-50 border rounded-lg min-w-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-sm text-slate-900 truncate">
+                      {tpl.name}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums">
+                      {showDistinctTitle && (
+                        <>
+                          <span className="truncate max-w-[200px]">{tpl.projectTitle}</span>
+                          <span aria-hidden="true">·</span>
+                        </>
+                      )}
+                      <span className="whitespace-nowrap">
+                        {packageCount} {packageCount === 1 ? "package" : "packages"}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">
+                        {tpl.isBuiltIn ? "Default preset" : "Saved template"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        setIsTemplatesDialogOpen(false);
+                        handleOpenDialog(undefined, tpl);
+                      }}
+                      className="whitespace-nowrap"
+                    >
+                      Use Template
+                    </Button>
+                    {!tpl.isBuiltIn ? (
+                      <ActionTooltip content="Delete Template">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setTemplateToDelete(tpl)}
+                          className="text-slate-400 hover:text-destructive shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </ActionTooltip>
+                    ) : (
+                      <span className="hidden sm:inline-block w-9 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Save Quote as Template Dialog */}
+      <Dialog open={isSaveTemplateDialogOpen} onOpenChange={setIsSaveTemplateDialogOpen}>
+        <DialogContent className="w-[95vw] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold">Save Quote Template</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleConfirmSaveTemplate} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="quoteTemplateName" className="text-xs font-bold text-slate-500 uppercase">
+                Template Name
+              </Label>
+              <Input
+                id="quoteTemplateName"
+                value={templateNameInput}
+                onChange={(e) => setTemplateNameInput(e.target.value)}
+                placeholder="e.g. Couple / Proposal Photoshoot"
+                required
+              />
+              {quoteTemplates.some(
+                (t) => t.name.trim().toLowerCase() === templateNameInput.trim().toLowerCase(),
+              ) ? (
+                <p className="text-xs text-amber-700">
+                  A saved template with this name already exists and will be updated.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500">
+                  Saves packages, inclusions, pricing, crew, shooting time, notes, and terms without client details.
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsSaveTemplateDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">
+                {quoteTemplates.some(
+                  (t) => t.name.trim().toLowerCase() === templateNameInput.trim().toLowerCase(),
+                )
+                  ? "Update Template"
+                  : "Save Template"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDeleteDialog
+        isOpen={!!templateToDelete}
+        onOpenChange={(open) => !open && setTemplateToDelete(null)}
+        onConfirm={async () => {
+          if (!templateToDelete) return;
+          try {
+            await deleteQuoteTemplate(templateToDelete.id);
+            if (selectedTemplateId === templateToDelete.id) {
+              setSelectedTemplateId("");
+            }
+            toast.success(`Template "${templateToDelete.name}" deleted`);
+          } catch (error) {
+            toast.error("Failed to delete template");
+          } finally {
+            setTemplateToDelete(null);
+          }
+        }}
+        title="Delete Quote Template"
+        description={
+          templateToDelete
+            ? `Are you sure you want to delete "${templateToDelete.name}"?`
+            : "Are you sure you want to delete this template?"
+        }
       />
     </div>
   );

@@ -169,6 +169,32 @@ export type ProjectTemplate = {
   allocations?: Record<number, number>;
 };
 
+export type QuoteTemplate = {
+  id: string;
+  name: string;
+  projectTitle: string;
+  shootingTime?: string;
+  photographers?: string;
+  quoteValidity?: string;
+  packages: QuotePackage[];
+  note?: string;
+  hasCommercialLicense?: boolean;
+  retainerClause?: string;
+  fulfillmentSchedule?: string;
+  usageLicense?: string;
+  usageRights?: string;
+  transportLogistics?: string;
+  cancellationRescheduling?: string;
+  weatherConditions?: string;
+  selectionAndStorage?: string;
+  deliverablesSubTitle?: string;
+  deliverablesTitle?: string;
+  deliverablesPrice?: number;
+  deliverablesNote?: string;
+  deliverableTasks?: QuoteDeliverableTask[];
+  uid?: string;
+};
+
 export type Equipment = {
   id: string;
   name: string;
@@ -320,6 +346,7 @@ type AppState = {
   clients: Client[];
   projects: Project[];
   projectTemplates: ProjectTemplate[];
+  quoteTemplates: QuoteTemplate[];
   quotes: Quote[];
   invoices: Invoice[];
   payments: Payment[];
@@ -355,6 +382,10 @@ type AppState = {
   addProjectTemplate: (template: ProjectTemplate) => Promise<void>;
   updateProjectTemplate: (id: string, template: Partial<ProjectTemplate>) => Promise<void>;
   deleteProjectTemplate: (id: string) => Promise<void>;
+
+  addQuoteTemplate: (template: QuoteTemplate) => Promise<void>;
+  updateQuoteTemplate: (id: string, template: Partial<QuoteTemplate>) => Promise<void>;
+  deleteQuoteTemplate: (id: string) => Promise<void>;
 
   addQuote: (quote: Quote) => Promise<void>;
   updateQuote: (id: string, quote: Partial<Quote>) => Promise<void>;
@@ -469,6 +500,36 @@ const cleanData = (obj: any): any => {
   return obj;
 };
 
+enum FirestoreOperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+function handleStoreFirestoreError(error: unknown, operationType: FirestoreOperationType, path: string | null): never {
+  const errInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map((provider) => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
 let lastActivityTouchMs = 0;
 
 export const touchUserActivity = async (force = false) => {
@@ -504,6 +565,7 @@ export const useStore = create<AppState>((set, get) => ({
   clients: [],
   projects: [],
   projectTemplates: [],
+  quoteTemplates: [],
   quotes: [],
   invoices: [],
   payments: [],
@@ -545,6 +607,40 @@ export const useStore = create<AppState>((set, get) => ({
     const uid = auth.currentUser?.uid;
     if (!uid) return;
     await deleteDoc(doc(db, `users/${uid}/project_templates`, id));
+  },
+
+  addQuoteTemplate: async (template) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const path = `users/${uid}/quote_templates/${template.id}`;
+    try {
+      const data = cleanData({ ...template, uid });
+      await setDoc(doc(db, `users/${uid}/quote_templates`, template.id), data);
+    } catch (error) {
+      handleStoreFirestoreError(error, FirestoreOperationType.CREATE, path);
+    }
+  },
+  updateQuoteTemplate: async (id, template) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const existing = get().quoteTemplates.find(t => t.id === id);
+    if (!existing) return;
+    const path = `users/${uid}/quote_templates/${id}`;
+    try {
+      await setDoc(doc(db, `users/${uid}/quote_templates`, id), cleanData({ ...existing, ...template, uid }));
+    } catch (error) {
+      handleStoreFirestoreError(error, FirestoreOperationType.UPDATE, path);
+    }
+  },
+  deleteQuoteTemplate: async (id) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const path = `users/${uid}/quote_templates/${id}`;
+    try {
+      await deleteDoc(doc(db, `users/${uid}/quote_templates`, id));
+    } catch (error) {
+      handleStoreFirestoreError(error, FirestoreOperationType.DELETE, path);
+    }
   },
 
   addClient: async (client) => {
