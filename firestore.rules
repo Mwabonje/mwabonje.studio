@@ -154,6 +154,11 @@ service cloud.firestore {
       return data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
              data.projectId is string && data.projectId.size() >= 0 && data.projectId.size() < 100 &&
              data.clientId is string && data.clientId.size() >= 0 && data.clientId.size() < 100 &&
+             (!('subtotal' in data) || (data.subtotal is number && data.subtotal >= 0)) &&
+             (!('discountType' in data) || data.discountType in ['percentage', 'fixed']) &&
+             (!('discountValue' in data) || (data.discountValue is number && data.discountValue >= 0)) &&
+             (!('discountAmount' in data) || (data.discountAmount is number && data.discountAmount >= 0)) &&
+             isValidOptionalString('discountLabel', 0, 150) &&
              data.totalAmount is number && data.totalAmount >= 0 &&
              data.amountPaid is number && data.amountPaid >= 0 &&
              data.status in ['unpaid', 'partially_paid', 'paid'] &&

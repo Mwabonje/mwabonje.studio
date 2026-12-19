@@ -872,8 +872,25 @@ export function SharedInvoice() {
               <div className="totals-block">
                 <div className="totals-row">
                   <span>Subtotal</span>
-                  <span>KES {invoice.totalAmount.toLocaleString()}</span>
+                  <span>
+                    KES {(
+                      invoice.discountAmount && invoice.discountAmount > 0
+                        ? (invoice.subtotal ?? invoice.totalAmount + invoice.discountAmount)
+                        : invoice.totalAmount
+                    ).toLocaleString()}
+                  </span>
                 </div>
+                {invoice.discountAmount && invoice.discountAmount > 0 ? (
+                  <div className="totals-row discount">
+                    <span>
+                      {invoice.discountLabel || 'Discount'}
+                      {invoice.discountType === 'percentage' && invoice.discountValue
+                        ? ` (${invoice.discountValue}%)`
+                        : ''}
+                    </span>
+                    <span>-KES {invoice.discountAmount.toLocaleString()}</span>
+                  </div>
+                ) : null}
                 {invoice.amountPaid > 0 && (
                   <div className="totals-row discount">
                     <span>Amount Paid</span>

@@ -310,15 +310,37 @@ export function Invoices() {
     }
   };
 
-  const calculateTotal = () => lineItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+  const calculateSubtotal = () => lineItems.reduce((sum, item) => sum + (Number(item.price) || 0), 0);
+
+  const getEditingDiscountAmount = (subtotal: number) => {
+    if (!editingInvoice || !editingInvoice.discountAmount || editingInvoice.discountAmount <= 0) {
+      return 0;
+    }
+    if (editingInvoice.discountType === 'percentage' && editingInvoice.discountValue !== undefined) {
+      return Math.round((subtotal * Math.min(100, Math.max(0, editingInvoice.discountValue))) / 100);
+    }
+    return Math.min(subtotal, Math.round(editingInvoice.discountAmount));
+  };
+
+  const calculateTotal = () => {
+    const subtotal = calculateSubtotal();
+    return Math.max(0, subtotal - getEditingDiscountAmount(subtotal));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const totalAmount = calculateTotal();
+    const subtotal = calculateSubtotal();
+    const discountAmount = getEditingDiscountAmount(subtotal);
+    const totalAmount = Math.max(0, subtotal - discountAmount);
     
     try {
       if (editingInvoice) {
-        await updateInvoice(editingInvoice.id, { ...formData, lineItems, totalAmount });
+        await updateInvoice(editingInvoice.id, {
+          ...formData,
+          lineItems,
+          ...(discountAmount > 0 ? { subtotal, discountAmount } : {}),
+          totalAmount,
+        });
         localStorage.removeItem(`invoiceDraft_${editingInvoice.id}`);
       } else {
         const linkedQuote = formData.quoteId && formData.quoteId !== 'none'
@@ -561,7 +583,20 @@ export function Invoices() {
                 </div>
                 
                 <div className="flex justify-end pt-4 border-t">
-                  <div className="text-right">
+                  <div className="text-right space-y-1 tabular-nums">
+                    {editingInvoice?.discountAmount && editingInvoice.discountAmount > 0 ? (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          Subtotal: KES {calculateSubtotal().toLocaleString()}
+                        </p>
+                        <p className="text-xs text-emerald-700 font-medium">
+                          {editingInvoice.discountLabel || 'Discount'}
+                          {editingInvoice.discountType === 'percentage' && editingInvoice.discountValue
+                            ? ` (${editingInvoice.discountValue}%)`
+                            : ''}: -KES {getEditingDiscountAmount(calculateSubtotal()).toLocaleString()}
+                        </p>
+                      </>
+                    ) : null}
                     <p className="text-sm text-muted-foreground mb-1">Total Amount</p>
                     <p className="text-2xl font-bold">KES {calculateTotal().toLocaleString()}</p>
                   </div>
@@ -1212,8 +1247,25 @@ export function Invoices() {
                         <div className="totals-block">
                           <div className="totals-row">
                             <span>Subtotal</span>
-                            <span>KES {previewInvoice.totalAmount.toLocaleString()}</span>
+                            <span>
+                              KES {(
+                                previewInvoice.discountAmount && previewInvoice.discountAmount > 0
+                                  ? (previewInvoice.subtotal ?? previewInvoice.totalAmount + previewInvoice.discountAmount)
+                                  : previewInvoice.totalAmount
+                              ).toLocaleString()}
+                            </span>
                           </div>
+                          {previewInvoice.discountAmount && previewInvoice.discountAmount > 0 ? (
+                            <div className="totals-row discount">
+                              <span>
+                                {previewInvoice.discountLabel || 'Discount'}
+                                {previewInvoice.discountType === 'percentage' && previewInvoice.discountValue
+                                  ? ` (${previewInvoice.discountValue}%)`
+                                  : ''}
+                              </span>
+                              <span>-KES {previewInvoice.discountAmount.toLocaleString()}</span>
+                            </div>
+                          ) : null}
                           {previewInvoice.amountPaid > 0 && (
                             <div className="totals-row discount">
                               <span>Amount Paid</span>

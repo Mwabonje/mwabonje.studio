@@ -244,6 +244,9 @@ export function Quotes() {
   const [quoteToApprove, setQuoteToApprove] = useState<Quote | null>(null);
   const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>([]);
   const [depositPercentage, setDepositPercentage] = useState<number>(65);
+  const [approveDiscountType, setApproveDiscountType] = useState<"none" | "percentage" | "fixed">("none");
+  const [approveDiscountValue, setApproveDiscountValue] = useState<string>("");
+  const [approveDiscountLabel, setApproveDiscountLabel] = useState<string>("");
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
   useEffect(() => {
     editingQuoteRef.current = editingQuote;
@@ -1465,8 +1468,38 @@ export function Quotes() {
     setQuoteToApprove(quote);
     setSelectedPackageIds(quote.selectedPackages || []);
     setDepositPercentage(65);
+    setApproveDiscountType("none");
+    setApproveDiscountValue("");
+    setApproveDiscountLabel("");
     setIsApproveDialogOpen(true);
   };
+
+  const approvePricingSummary = useMemo(() => {
+    const selectedPkgs = (quoteToApprove?.packages || []).filter((p) =>
+      selectedPackageIds.includes(p.id),
+    );
+    const subtotal = selectedPkgs.reduce((sum, p) => sum + (Number(p.settlement) || 0), 0);
+    const rawVal = Math.max(0, Number(approveDiscountValue) || 0);
+    const effectiveVal =
+      approveDiscountType === "percentage" ? Math.min(100, rawVal) : rawVal;
+    const discountAmount =
+      approveDiscountType === "percentage"
+        ? Math.round((subtotal * effectiveVal) / 100)
+        : approveDiscountType === "fixed"
+          ? Math.min(subtotal, Math.round(effectiveVal))
+          : 0;
+    const finalTotal = Math.max(0, subtotal - discountAmount);
+    const depositPct = Math.min(100, Math.max(0, Number(depositPercentage) || 0));
+    const depositAmount = Math.round((finalTotal * depositPct) / 100);
+    return {
+      subtotal,
+      discountAmount,
+      discountValue: effectiveVal,
+      finalTotal,
+      depositPct,
+      depositAmount,
+    };
+  }, [quoteToApprove, selectedPackageIds, approveDiscountType, approveDiscountValue, depositPercentage]);
 
   const handleApproveAndInvoice = async () => {
     if (!quoteToApprove) return;
@@ -1475,26 +1508,29 @@ export function Quotes() {
       const selectedPkgs = quoteToApprove.packages.filter((p) =>
         selectedPackageIds.includes(p.id),
       );
-      const totalSelectedAmount = selectedPkgs.reduce(
-        (sum, p) => sum + p.settlement,
+      const subtotalAmount = selectedPkgs.reduce(
+        (sum, p) => sum + (Number(p.settlement) || 0),
         0,
       );
+      const { discountAmount, discountValue, finalTotal, depositPct, depositAmount } = approvePricingSummary;
+      const hasDiscount = approveDiscountType !== "none" && discountAmount > 0;
+      const trimmedDiscountLabel = approveDiscountLabel.trim().slice(0, 150);
 
       let clientId = "";
       let projectId = quoteToApprove.projectId;
 
-      if (totalSelectedAmount > 0) {
+      if (subtotalAmount > 0) {
         const lineItems = selectedPkgs.map((p) => ({
           id: crypto.randomUUID(),
           description: formatPackageLineItemDescription(p.name, p.inclusions),
           price: p.settlement,
         }));
 
-        // Add deposit note if applicable
-        if (depositPercentage > 0 && depositPercentage < 100) {
+        // Add deposit note if applicable (based on final discounted total)
+        if (depositPct > 0 && depositPct < 100 && finalTotal > 0) {
           lineItems.push({
             id: crypto.randomUUID(),
-            description: `Note: A ${depositPercentage}% deposit (KES ${((totalSelectedAmount * depositPercentage) / 100).toLocaleString()}) is required to secure the booking.`,
+            description: `Note: A ${depositPct}% deposit (KES ${depositAmount.toLocaleString()}) is required to secure the booking.`,
             price: 0,
           });
         }
@@ -1549,7 +1585,7 @@ export function Quotes() {
         const generatedInvoiceNumber = formatQuoteNumber(quoteToApprove).replace(/^QT-/, 'INV-');
 
         if (existingInvoice) {
-          const newStatus = existingInvoice.amountPaid >= totalSelectedAmount 
+          const newStatus = existingInvoice.amountPaid >= finalTotal 
             ? 'paid' 
             : (existingInvoice.amountPaid > 0 ? 'partially_paid' : 'unpaid');
             
@@ -1558,7 +1594,20 @@ export function Quotes() {
             quoteId: quoteToApprove.id,
             clientId,
             lineItems,
-            totalAmount: totalSelectedAmount,
+            subtotal: subtotalAmount,
+            ...(hasDiscount
+              ? {
+                  discountType: approveDiscountType,
+                  discountValue,
+                  discountAmount,
+                  discountLabel: trimmedDiscountLabel,
+                }
+              : {
+                  discountValue: 0,
+                  discountAmount: 0,
+                  discountLabel: "",
+                }),
+            totalAmount: finalTotal,
             status: newStatus
           });
         } else {
@@ -1569,7 +1618,16 @@ export function Quotes() {
             projectId,
             clientId,
             lineItems,
-            totalAmount: totalSelectedAmount,
+            ...(hasDiscount
+              ? {
+                  subtotal: subtotalAmount,
+                  discountType: approveDiscountType,
+                  discountValue,
+                  discountAmount,
+                  ...(trimmedDiscountLabel ? { discountLabel: trimmedDiscountLabel } : {}),
+                }
+              : {}),
+            totalAmount: finalTotal,
             amountPaid: 0,
             status: "unpaid",
             date: format(new Date(), "yyyy-MM-dd"),
@@ -3742,7 +3800,7 @@ export function Quotes() {
           open={isApproveDialogOpen}
           onOpenChange={setIsApproveDialogOpen}
         >
-          <DialogContent className="max-w-md">
+          <DialogContent className="w-[95vw] sm:max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Approve Quote & Create Invoice</DialogTitle>
             </DialogHeader>
@@ -3788,6 +3846,79 @@ export function Quotes() {
                 ))}
               </div>
 
+              <div className="space-y-3 pt-1">
+                <Label className="text-sm font-bold text-slate-700 uppercase tracking-wider">
+                  Discount (Optional)
+                </Label>
+                <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+                  {(
+                    [
+                      { value: "none", label: "No Discount" },
+                      { value: "percentage", label: "Percentage (%)" },
+                      { value: "fixed", label: "Fixed (KES)" },
+                    ] as const
+                  ).map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => {
+                        setApproveDiscountType(option.value);
+                        if (option.value === "none") {
+                          setApproveDiscountValue("");
+                        }
+                      }}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        approveDiscountType === option.value
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                {approveDiscountType !== "none" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="approveDiscountValue"
+                        className="text-xs font-medium text-slate-600"
+                      >
+                        {approveDiscountType === "percentage"
+                          ? "Discount Percentage (%)"
+                          : "Discount Amount (KES)"}
+                      </Label>
+                      <Input
+                        id="approveDiscountValue"
+                        type="number"
+                        min="0"
+                        max={approveDiscountType === "percentage" ? "100" : undefined}
+                        step="any"
+                        placeholder={approveDiscountType === "percentage" ? "e.g. 10" : "e.g. 5000"}
+                        value={approveDiscountValue}
+                        onChange={(e) => setApproveDiscountValue(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label
+                        htmlFor="approveDiscountLabel"
+                        className="text-xs font-medium text-slate-600"
+                      >
+                        Label (Shown on Invoice)
+                      </Label>
+                      <Input
+                        id="approveDiscountLabel"
+                        type="text"
+                        maxLength={150}
+                        placeholder="e.g. Returning Client Discount"
+                        value={approveDiscountLabel}
+                        onChange={(e) => setApproveDiscountLabel(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="space-y-3">
                 <Label className="text-sm font-bold text-slate-700 uppercase tracking-wider">
                   Deposit Required (%)
@@ -3804,6 +3935,39 @@ export function Quotes() {
                   onChange={(e) => setDepositPercentage(Number(e.target.value))}
                 />
               </div>
+
+              {selectedPackageIds.length > 0 && (
+                <div className="p-3.5 rounded-lg bg-slate-50 border space-y-1.5 text-sm tabular-nums">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Subtotal</span>
+                    <span>KES {approvePricingSummary.subtotal.toLocaleString()}</span>
+                  </div>
+                  {approvePricingSummary.discountAmount > 0 && (
+                    <div className="flex items-center justify-between text-emerald-700">
+                      <span className="truncate pr-3">
+                        {approveDiscountLabel.trim() || "Discount"}
+                        {approveDiscountType === "percentage"
+                          ? ` (${approvePricingSummary.discountValue}%)`
+                          : ""}
+                      </span>
+                      <span className="whitespace-nowrap">
+                        -KES {approvePricingSummary.discountAmount.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between font-bold text-slate-900 pt-2 border-t">
+                    <span>Invoice Total</span>
+                    <span>KES {approvePricingSummary.finalTotal.toLocaleString()}</span>
+                  </div>
+                  {approvePricingSummary.depositPct > 0 &&
+                    approvePricingSummary.depositPct < 100 && (
+                      <div className="flex items-center justify-between text-xs text-slate-500 pt-0.5">
+                        <span>Deposit Due ({approvePricingSummary.depositPct}%)</span>
+                        <span>KES {approvePricingSummary.depositAmount.toLocaleString()}</span>
+                      </div>
+                    )}
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-3 pt-4 border-t">
               <Button

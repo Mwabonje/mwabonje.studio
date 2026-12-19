@@ -1224,8 +1224,26 @@ export function Payments() {
                           <div className="totals-block">
                             <div className="totals-row">
                               <span>Package Total</span>
-                              <span>KES {invoice?.totalAmount.toLocaleString()}</span>
+                              <span>
+                                KES {(
+                                  invoice?.discountAmount && invoice.discountAmount > 0
+                                    ? (invoice.subtotal ?? invoice.totalAmount + invoice.discountAmount)
+                                    : invoice?.totalAmount
+                                )?.toLocaleString()}
+                              </span>
                             </div>
+
+                            {invoice?.discountAmount && invoice.discountAmount > 0 ? (
+                              <div className="totals-row" style={{ color: 'var(--green)' }}>
+                                <span>
+                                  {invoice.discountLabel || 'Discount'}
+                                  {invoice.discountType === 'percentage' && invoice.discountValue
+                                    ? ` (${invoice.discountValue}%)`
+                                    : ''}
+                                </span>
+                                <span>-KES {invoice.discountAmount.toLocaleString()}</span>
+                              </div>
+                            ) : null}
 
                             {previousAmountPaid > 0 && (
                               <div className="totals-row">

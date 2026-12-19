@@ -124,6 +124,11 @@ export type Invoice = {
   projectId: string;
   clientId: string;
   lineItems: LineItem[];
+  subtotal?: number;
+  discountType?: 'percentage' | 'fixed';
+  discountValue?: number;
+  discountAmount?: number;
+  discountLabel?: string;
   totalAmount: number;
   amountPaid: number;
   status: 'unpaid' | 'partially_paid' | 'paid';
