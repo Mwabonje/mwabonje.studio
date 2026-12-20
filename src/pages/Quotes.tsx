@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useStore, Quote, QuotePackage, QuoteDeliverableTask, QuoteTemplate } from "@/store";
 import { formatQuoteNumber, generateNextQuoteNumber, generateQuoteRevisionNumber, formatDocumentFilename, formatPackageLineItemDescription } from "@/lib/documentNumbering";
 import { getPhotographyName, getPhotographyLegalName, sanitizeTermsText, sanitizePaymentDetails, getDefaultQuoteTerms } from "@/lib/branding";
+import { buildQuoteShareUrl, buildQuoteWhatsAppMessage, buildWhatsAppUrl } from "@/lib/whatsapp";
 import { NDA } from "@/components/NDA";
 import { Contract } from "@/components/Contract";
 import { Card, CardContent } from "@/components/ui/card";
@@ -71,6 +72,7 @@ import {
   MoreHorizontal,
   LayoutTemplate,
   BookmarkPlus,
+  MessageCircle,
 } from "lucide-react";
 import { format } from "date-fns";
 import { ActionTooltip } from "@/components/ui/tooltip";
@@ -204,6 +206,7 @@ export function Quotes() {
     projects,
     invoices,
     settings,
+    userId,
     addQuote,
     updateQuote,
     deleteQuote,
@@ -1665,19 +1668,60 @@ export function Quotes() {
     if (!quote) return;
 
     try {
-      const userId = useStore.getState().userId;
-      if (!userId) {
+      const uid = userId || useStore.getState().userId;
+      if (!uid) {
         toast.error("You must be logged in to share quotes.");
         return;
       }
-      const url = `https://capturecrm.netlify.app/quote/shared?uid=${userId}&id=${quoteId}`;
+      const url = buildQuoteShareUrl(uid, quoteId);
 
       navigator.clipboard.writeText(url);
       setCopiedId(quoteId);
       setTimeout(() => setCopiedId(null), 2000);
     } catch (err) {
       console.error("Failed to generate link:", err);
-      alert("Failed to generate shareable link.");
+      toast.error("Failed to generate shareable link.");
+    }
+  };
+
+  const getQuoteWhatsAppTarget = (quote: Quote) => {
+    const uid = userId || useStore.getState().userId;
+    if (!uid) return { url: '#', hasPhone: false, canShare: false };
+    const shareUrl = buildQuoteShareUrl(uid, quote.id);
+    const matchedClient = clients.find(
+      (c) =>
+        (quote.clientEmail && c.email?.toLowerCase() === quote.clientEmail.toLowerCase()) ||
+        (quote.clientName && c.name?.toLowerCase() === quote.clientName.toLowerCase())
+    );
+    const phone = quote.clientPhone || matchedClient?.phone || '';
+    const message = buildQuoteWhatsAppMessage({
+      quote,
+      quoteNumber: formatQuoteNumber(quote),
+      studioName: photographyName,
+      shareUrl,
+    });
+    const target = buildWhatsAppUrl(phone, message);
+    return { ...target, canShare: true };
+  };
+
+  const handleQuoteWhatsAppClick = (
+    e: React.MouseEvent,
+    quote: Quote,
+    target: { canShare: boolean; hasPhone: boolean }
+  ) => {
+    if (!target.canShare) {
+      e.preventDefault();
+      toast.error("You must be logged in to share quotes.");
+      return;
+    }
+    if (!target.hasPhone) {
+      toast.info("No phone number saved — choose the contact in WhatsApp.");
+    }
+    if (quote.status === "draft") {
+      updateQuote(quote.id, { status: "sent" }).catch((err) => {
+        console.error("Failed to mark quote as sent:", err);
+      });
+      toast.success("Quote marked as Sent and opened in WhatsApp.");
     }
   };
 
@@ -3136,11 +3180,34 @@ export function Quotes() {
           }
         }}>
           <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[90vh] overflow-y-auto p-0 gap-0 bg-slate-50 flex flex-col">
-            <div className="sticky top-0 z-10 bg-white border-b px-4 sm:px-6 py-4 flex justify-between items-center shrink-0">
+            <div className="sticky top-0 z-10 bg-white border-b px-4 sm:px-6 py-4 flex flex-wrap justify-between items-center gap-3 shrink-0">
               <DialogTitle className="text-xl font-bold">
                 Quote Preview
               </DialogTitle>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {activePreviewQuote && (() => {
+                  const waTarget = getQuoteWhatsAppTarget(activePreviewQuote);
+                  return (
+                    <ActionTooltip content={waTarget.hasPhone ? "Send Quote via WhatsApp" : "Open WhatsApp (pick contact)"}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                        render={
+                          <a
+                            href={waTarget.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          />
+                        }
+                        onClick={(e) => handleQuoteWhatsAppClick(e, activePreviewQuote, waTarget)}
+                      >
+                        <MessageCircle className="w-4 h-4 mr-1.5 text-emerald-700" />
+                        WhatsApp
+                      </Button>
+                    </ActionTooltip>
+                  );
+                })()}
                 <ActionTooltip content="Generate Service Agreement (Contract)">
                   <Button
                     onClick={() => {
@@ -4079,6 +4146,27 @@ export function Quotes() {
                       <Eye className="w-3.5 h-3.5 mr-1.5" />
                       Preview
                     </Button>
+                    {(() => {
+                      const waTarget = getQuoteWhatsAppTarget(quote);
+                      return (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-10 w-10 shrink-0 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                          title={waTarget.hasPhone ? "Send via WhatsApp" : "Open WhatsApp (pick contact)"}
+                          render={
+                            <a
+                              href={waTarget.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            />
+                          }
+                          onClick={(e) => handleQuoteWhatsAppClick(e, quote, waTarget)}
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </Button>
+                      );
+                    })()}
                     <Button
                       variant="ghost"
                       size="icon"
@@ -4122,6 +4210,25 @@ export function Quotes() {
                         <FileText className="w-4 h-4 mr-2.5 text-sky-600" />
                         Generate NDA
                       </DropdownMenuItem>
+                      {(() => {
+                        const waTarget = getQuoteWhatsAppTarget(quote);
+                        return (
+                          <DropdownMenuItem
+                            render={
+                              <a
+                                href={waTarget.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              />
+                            }
+                            onClick={(e) => handleQuoteWhatsAppClick(e, quote, waTarget)}
+                            className="cursor-pointer py-2 text-emerald-700 font-medium"
+                          >
+                            <MessageCircle className="w-4 h-4 mr-2.5 text-emerald-600" />
+                            Send via WhatsApp
+                          </DropdownMenuItem>
+                        );
+                      })()}
                       <DropdownMenuItem
                         onClick={() => handleCopyLink(quote.id)}
                         className="cursor-pointer py-2"
@@ -4372,6 +4479,25 @@ export function Quotes() {
                                   <FileText className="w-4 h-4 mr-2.5 text-sky-600" />
                                   Generate NDA
                                 </DropdownMenuItem>
+                                {(() => {
+                                  const waTarget = getQuoteWhatsAppTarget(quote);
+                                  return (
+                                    <DropdownMenuItem
+                                      render={
+                                        <a
+                                          href={waTarget.url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                        />
+                                      }
+                                      onClick={(e) => handleQuoteWhatsAppClick(e, quote, waTarget)}
+                                      className="cursor-pointer py-2 text-emerald-700 font-medium"
+                                    >
+                                      <MessageCircle className="w-4 h-4 mr-2.5 text-emerald-600" />
+                                      Send via WhatsApp
+                                    </DropdownMenuItem>
+                                  );
+                                })()}
                                 <DropdownMenuItem
                                   onClick={() => handleCopyLink(quote.id)}
                                   className="cursor-pointer py-2"

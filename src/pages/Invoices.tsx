@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useStore, Invoice, LineItem, Quote } from '@/store';
 import { formatInvoiceNumber, generateNextInvoiceNumber, formatDocumentFilename, formatPackageLineItemDescription, parseLineItemDescription } from '@/lib/documentNumbering';
 import { getPhotographyName, sanitizePaymentDetails, formatCapitalizedName } from '@/lib/branding';
+import { buildInvoiceShareUrl, buildInvoiceWhatsAppMessage, buildWhatsAppUrl } from '@/lib/whatsapp';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Edit, Trash2, FileText, CheckCircle2, AlertCircle, ExternalLink, Download, Copy, Loader2, MoreHorizontal, Search, X } from 'lucide-react';
+import { Plus, Edit, Trash2, FileText, CheckCircle2, AlertCircle, ExternalLink, Download, Copy, Loader2, MoreHorizontal, Search, X, MessageCircle } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,7 +31,7 @@ import { formatPhoneNumber } from '@/lib/utils';
 import { ActionTooltip } from '@/components/ui/tooltip';
 
 export function Invoices() {
-  const { invoices, quotes, projects, clients, settings, addInvoice, updateInvoice, deleteInvoice } = useStore();
+  const { invoices, quotes, projects, clients, settings, userId, addInvoice, updateInvoice, deleteInvoice } = useStore();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const highlightedId = searchParams.get('highlight');
@@ -134,14 +135,46 @@ export function Invoices() {
 
   const handleCopyLink = () => {
     if (!previewInvoice) return;
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || userId || useStore.getState().userId;
     if (!uid) {
       toast.error("You must be logged in to share an invoice.");
       return;
     }
-    const url = `https://capturecrm.netlify.app/invoice/shared?uid=${uid}&id=${previewInvoice.id}`;
+    const url = buildInvoiceShareUrl(uid, previewInvoice.id);
     navigator.clipboard.writeText(url);
     toast.success("Invoice link copied to clipboard!");
+  };
+
+  const getInvoiceWhatsAppTarget = (invoice: Invoice) => {
+    const uid = auth.currentUser?.uid || userId || useStore.getState().userId;
+    if (!uid) return { url: '#', hasPhone: false, canShare: false };
+    const shareUrl = buildInvoiceShareUrl(uid, invoice.id);
+    const client = clients.find(c => c.id === invoice.clientId);
+    const project = projects.find(p => p.id === invoice.projectId);
+    const message = buildInvoiceWhatsAppMessage({
+      invoice,
+      invoiceNumber: formatInvoiceNumber(invoice),
+      clientName: client?.name,
+      projectTitle: project?.title,
+      studioName: getPhotographyName(settings),
+      shareUrl,
+    });
+    const target = buildWhatsAppUrl(client?.phone, message);
+    return { ...target, canShare: true };
+  };
+
+  const handleInvoiceWhatsAppClick = (
+    e: React.MouseEvent,
+    target: { canShare: boolean; hasPhone: boolean }
+  ) => {
+    if (!target.canShare) {
+      e.preventDefault();
+      toast.error("You must be logged in to share an invoice.");
+      return;
+    }
+    if (!target.hasPhone) {
+      toast.info("No phone number saved — choose the contact in WhatsApp.");
+    }
   };
 
   const getColorClass = (color: string) => {
@@ -625,9 +658,31 @@ export function Invoices() {
 
         <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
           <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto p-0 gap-0 bg-slate-50">
-            <div className="sticky top-0 z-10 bg-white border-b px-6 py-4 flex justify-between items-center">
+            <div className="sticky top-0 z-10 bg-white border-b px-4 sm:px-6 py-4 flex flex-wrap justify-between items-center gap-3">
               <DialogTitle className="text-xl font-bold">Invoice Preview</DialogTitle>
-              <div className="flex space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {previewInvoice && (() => {
+                  const waTarget = getInvoiceWhatsAppTarget(previewInvoice);
+                  return (
+                    <ActionTooltip content={waTarget.hasPhone ? "Send Invoice via WhatsApp" : "Open WhatsApp (pick contact)"}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                        render={
+                          <a
+                            href={waTarget.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          />
+                        }
+                        onClick={(e) => handleInvoiceWhatsAppClick(e, waTarget)}
+                      >
+                        <MessageCircle className="w-4 h-4 mr-1.5 text-emerald-700" /> WhatsApp
+                      </Button>
+                    </ActionTooltip>
+                  );
+                })()}
                 <ActionTooltip content="Copy Public Invoice Link">
                   <Button variant="outline" size="sm" onClick={handleCopyLink}>
                     <Copy className="w-4 h-4 mr-2" /> Copy Link
@@ -664,6 +719,10 @@ export function Invoices() {
                       --rule: #DDD8CE;
                       --red: #C0392B;
                       --green: #2E7D52;
+                      --green-bg: #E4EEE6;
+                      --green-border: #A8CDB4;
+                      --green-ink: #164E32;
+                      --discount-bg: #F1F7F3;
                       background: var(--cream);
                       color: var(--ink);
                       font-family: 'Poppins', sans-serif;
@@ -683,6 +742,10 @@ export function Invoices() {
                       --rule: #E2E8F0;
                       --red: #EF4444;
                       --green: #22C55E;
+                      --green-bg: #ECFDF5;
+                      --green-border: #86EFAC;
+                      --green-ink: #166534;
+                      --discount-bg: #F0FDF4;
                       font-family: 'Poppins', sans-serif;
                     }
                     .invoice-root.theme-modern .header { align-items: flex-end; padding-bottom: 24px; border-bottom: 2px solid var(--rule); }
@@ -714,6 +777,10 @@ export function Invoices() {
                       --rule: #000000;
                       --red: #000000;
                       --green: #000000;
+                      --green-bg: #F5F5F5;
+                      --green-border: #000000;
+                      --green-ink: #000000;
+                      --discount-bg: #F5F5F5;
                       font-family: 'Poppins', sans-serif;
                     }
                     .invoice-root.theme-minimal .header { flex-direction: column; border-bottom: none; gap: 24px; padding-bottom: 0; margin-bottom: 48px; }
@@ -976,6 +1043,47 @@ export function Invoices() {
                     }
 
                     .invoice-root .totals-row.discount { color: var(--green); }
+
+                    .invoice-root .totals-row.discount-highlight {
+                      margin: 8px 0 4px;
+                      padding: 9px 12px;
+                      background: var(--discount-bg);
+                      border: 1px dashed var(--green-ink);
+                      border-radius: 6px;
+                      color: var(--green-ink);
+                      font-weight: 400;
+                      font-size: 12.5px;
+                      gap: 10px;
+                    }
+
+                    .invoice-root .totals-row.discount-highlight .discount-label-wrap {
+                      display: flex;
+                      align-items: center;
+                      gap: 7px;
+                      min-width: 0;
+                      line-height: 1.3;
+                    }
+
+                    .invoice-root .totals-row.discount-highlight .discount-icon {
+                      width: 14px;
+                      height: 14px;
+                      flex-shrink: 0;
+                      color: var(--green-ink);
+                    }
+
+                    .invoice-root .totals-row.discount-highlight .discount-amount {
+                      font-size: 13px;
+                      font-weight: 600;
+                      color: var(--green-ink);
+                      white-space: nowrap;
+                      font-variant-numeric: tabular-nums;
+                    }
+
+                    .invoice-root .subtotal-amount {
+                      color: var(--ink);
+                      font-weight: 400;
+                      font-variant-numeric: tabular-nums;
+                    }
 
                     .invoice-root .totals-row.grand {
                       border-top: 2px solid var(--ink);
@@ -1245,27 +1353,56 @@ export function Invoices() {
                       {/* TOTALS */}
                       <div className="totals-wrap">
                         <div className="totals-block">
-                          <div className="totals-row">
-                            <span>Subtotal</span>
-                            <span>
-                              KES {(
-                                previewInvoice.discountAmount && previewInvoice.discountAmount > 0
-                                  ? (previewInvoice.subtotal ?? previewInvoice.totalAmount + previewInvoice.discountAmount)
-                                  : previewInvoice.totalAmount
-                              ).toLocaleString()}
-                            </span>
-                          </div>
-                          {previewInvoice.discountAmount && previewInvoice.discountAmount > 0 ? (
-                            <div className="totals-row discount">
-                              <span>
-                                {previewInvoice.discountLabel || 'Discount'}
-                                {previewInvoice.discountType === 'percentage' && previewInvoice.discountValue
-                                  ? ` (${previewInvoice.discountValue}%)`
-                                  : ''}
-                              </span>
-                              <span>-KES {previewInvoice.discountAmount.toLocaleString()}</span>
-                            </div>
-                          ) : null}
+                          {(() => {
+                            const hasDiscount = !!(previewInvoice.discountAmount && previewInvoice.discountAmount > 0);
+                            const displaySubtotal = hasDiscount
+                              ? (previewInvoice.subtotal ?? previewInvoice.totalAmount + (previewInvoice.discountAmount || 0))
+                              : previewInvoice.totalAmount;
+                            const savingsPct = hasDiscount && displaySubtotal > 0
+                              ? (previewInvoice.discountType === 'percentage' && previewInvoice.discountValue
+                                ? (Number.isInteger(previewInvoice.discountValue)
+                                  ? previewInvoice.discountValue
+                                  : Number(previewInvoice.discountValue.toFixed(1)))
+                                : Math.round(((previewInvoice.discountAmount || 0) / displaySubtotal) * 100))
+                              : 0;
+                            return (
+                              <>
+                                <div className="totals-row">
+                                  <span>Subtotal</span>
+                                  <span className={hasDiscount ? 'subtotal-amount' : undefined}>
+                                    KES {displaySubtotal.toLocaleString()}
+                                  </span>
+                                </div>
+                                {hasDiscount && (
+                                  <div className="totals-row discount-highlight">
+                                    <span className="discount-label-wrap">
+                                      <svg
+                                        className="discount-icon"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="1.8"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                      >
+                                        <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                                        <path d="M20 3v4" />
+                                        <path d="M22 5h-4" />
+                                      </svg>
+                                      <span>
+                                        {previewInvoice.discountLabel || 'Discount applied'}
+                                        {savingsPct > 0 ? ` · ${savingsPct}% off` : ''}
+                                      </span>
+                                    </span>
+                                    <span className="discount-amount">
+                                      – KES {(previewInvoice.discountAmount || 0).toLocaleString()}
+                                    </span>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                           {previewInvoice.amountPaid > 0 && (
                             <div className="totals-row discount">
                               <span>Amount Paid</span>
@@ -1448,6 +1585,27 @@ export function Invoices() {
                       <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
                       Preview
                     </Button>
+                    {(() => {
+                      const waTarget = getInvoiceWhatsAppTarget(invoice);
+                      return (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-10 w-10 shrink-0 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                          title={waTarget.hasPhone ? "Send via WhatsApp" : "Open WhatsApp (pick contact)"}
+                          render={
+                            <a
+                              href={waTarget.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            />
+                          }
+                          onClick={(e) => handleInvoiceWhatsAppClick(e, waTarget)}
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                        </Button>
+                      );
+                    })()}
                   </div>
 
                   <DropdownMenu>
@@ -1478,6 +1636,25 @@ export function Invoices() {
                         <ExternalLink className="w-4 h-4 mr-2.5 text-slate-600" />
                         Preview Invoice
                       </DropdownMenuItem>
+                      {(() => {
+                        const waTarget = getInvoiceWhatsAppTarget(invoice);
+                        return (
+                          <DropdownMenuItem
+                            render={
+                              <a
+                                href={waTarget.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              />
+                            }
+                            onClick={(e) => handleInvoiceWhatsAppClick(e, waTarget)}
+                            className="cursor-pointer py-2 text-emerald-700 font-medium"
+                          >
+                            <MessageCircle className="w-4 h-4 mr-2.5 text-emerald-600" />
+                            Send via WhatsApp
+                          </DropdownMenuItem>
+                        );
+                      })()}
                       <DropdownMenuItem
                         onClick={() => setPendingAction({ type: "duplicate", invoice })}
                         className="cursor-pointer py-2"
@@ -1611,6 +1788,25 @@ export function Invoices() {
                                 <ExternalLink className="w-4 h-4 mr-2.5 text-slate-600" />
                                 Preview Invoice
                               </DropdownMenuItem>
+                              {(() => {
+                                const waTarget = getInvoiceWhatsAppTarget(invoice);
+                                return (
+                                  <DropdownMenuItem
+                                    render={
+                                      <a
+                                        href={waTarget.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                      />
+                                    }
+                                    onClick={(e) => handleInvoiceWhatsAppClick(e, waTarget)}
+                                    className="cursor-pointer py-2 text-emerald-700 font-medium"
+                                  >
+                                    <MessageCircle className="w-4 h-4 mr-2.5 text-emerald-600" />
+                                    Send via WhatsApp
+                                  </DropdownMenuItem>
+                                );
+                              })()}
                               <DropdownMenuItem
                                 onClick={() => setPendingAction({ type: 'duplicate', invoice })}
                                 className="cursor-pointer py-2"

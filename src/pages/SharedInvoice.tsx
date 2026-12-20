@@ -272,6 +272,10 @@ export function SharedInvoice() {
           --rule: #DDD8CE;
           --red: #C0392B;
           --green: #2E7D52;
+          --green-bg: #E4EEE6;
+          --green-border: #A8CDB4;
+          --green-ink: #164E32;
+          --discount-bg: #F1F7F3;
           background: var(--cream);
           color: var(--ink);
           font-family: 'Poppins', sans-serif;
@@ -291,6 +295,10 @@ export function SharedInvoice() {
           --rule: #E2E8F0;
           --red: #EF4444;
           --green: #22C55E;
+          --green-bg: #ECFDF5;
+          --green-border: #86EFAC;
+          --green-ink: #166534;
+          --discount-bg: #F0FDF4;
           font-family: 'Poppins', sans-serif;
         }
         .invoice-root.theme-modern .header { align-items: flex-end; padding-bottom: 24px; border-bottom: 2px solid var(--rule); }
@@ -322,6 +330,10 @@ export function SharedInvoice() {
           --rule: #000000;
           --red: #000000;
           --green: #000000;
+          --green-bg: #F5F5F5;
+          --green-border: #000000;
+          --green-ink: #000000;
+          --discount-bg: #F5F5F5;
           font-family: 'Poppins', sans-serif;
         }
         .invoice-root.theme-minimal .header { flex-direction: column; border-bottom: none; gap: 24px; padding-bottom: 0; margin-bottom: 48px; }
@@ -584,6 +596,47 @@ export function SharedInvoice() {
         }
 
         .invoice-root .totals-row.discount { color: var(--green); }
+
+        .invoice-root .totals-row.discount-highlight {
+          margin: 8px 0 4px;
+          padding: 9px 12px;
+          background: var(--discount-bg);
+          border: 1px dashed var(--green-ink);
+          border-radius: 6px;
+          color: var(--green-ink);
+          font-weight: 400;
+          font-size: 12.5px;
+          gap: 10px;
+        }
+
+        .invoice-root .totals-row.discount-highlight .discount-label-wrap {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          min-width: 0;
+          line-height: 1.3;
+        }
+
+        .invoice-root .totals-row.discount-highlight .discount-icon {
+          width: 14px;
+          height: 14px;
+          flex-shrink: 0;
+          color: var(--green-ink);
+        }
+
+        .invoice-root .totals-row.discount-highlight .discount-amount {
+          font-size: 13px;
+          font-weight: 600;
+          color: var(--green-ink);
+          white-space: nowrap;
+          font-variant-numeric: tabular-nums;
+        }
+
+        .invoice-root .subtotal-amount {
+          color: var(--ink);
+          font-weight: 400;
+          font-variant-numeric: tabular-nums;
+        }
 
         .invoice-root .totals-row.grand {
           border-top: 2px solid var(--ink);
@@ -870,27 +923,56 @@ export function SharedInvoice() {
             {/* TOTALS */}
             <div className="totals-wrap">
               <div className="totals-block">
-                <div className="totals-row">
-                  <span>Subtotal</span>
-                  <span>
-                    KES {(
-                      invoice.discountAmount && invoice.discountAmount > 0
-                        ? (invoice.subtotal ?? invoice.totalAmount + invoice.discountAmount)
-                        : invoice.totalAmount
-                    ).toLocaleString()}
-                  </span>
-                </div>
-                {invoice.discountAmount && invoice.discountAmount > 0 ? (
-                  <div className="totals-row discount">
-                    <span>
-                      {invoice.discountLabel || 'Discount'}
-                      {invoice.discountType === 'percentage' && invoice.discountValue
-                        ? ` (${invoice.discountValue}%)`
-                        : ''}
-                    </span>
-                    <span>-KES {invoice.discountAmount.toLocaleString()}</span>
-                  </div>
-                ) : null}
+                {(() => {
+                  const hasDiscount = !!(invoice.discountAmount && invoice.discountAmount > 0);
+                  const displaySubtotal = hasDiscount
+                    ? (invoice.subtotal ?? invoice.totalAmount + (invoice.discountAmount || 0))
+                    : invoice.totalAmount;
+                  const savingsPct = hasDiscount && displaySubtotal > 0
+                    ? (invoice.discountType === 'percentage' && invoice.discountValue
+                      ? (Number.isInteger(invoice.discountValue)
+                        ? invoice.discountValue
+                        : Number(invoice.discountValue.toFixed(1)))
+                      : Math.round(((invoice.discountAmount || 0) / displaySubtotal) * 100))
+                    : 0;
+                  return (
+                    <>
+                      <div className="totals-row">
+                        <span>Subtotal</span>
+                        <span className={hasDiscount ? 'subtotal-amount' : undefined}>
+                          KES {displaySubtotal.toLocaleString()}
+                        </span>
+                      </div>
+                      {hasDiscount && (
+                        <div className="totals-row discount-highlight">
+                          <span className="discount-label-wrap">
+                            <svg
+                              className="discount-icon"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                              <path d="M20 3v4" />
+                              <path d="M22 5h-4" />
+                            </svg>
+                            <span>
+                              {invoice.discountLabel || 'Discount applied'}
+                              {savingsPct > 0 ? ` · ${savingsPct}% off` : ''}
+                            </span>
+                          </span>
+                          <span className="discount-amount">
+                            – KES {(invoice.discountAmount || 0).toLocaleString()}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 {invoice.amountPaid > 0 && (
                   <div className="totals-row discount">
                     <span>Amount Paid</span>
