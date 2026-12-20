@@ -149,6 +149,124 @@ export function buildInvoiceWhatsAppMessage(params: {
   return lines.join('\n');
 }
 
+export function buildQuoteWhatsAppPdfMessage(params: {
+  quote: Quote;
+  quoteNumber: string;
+  studioName: string;
+}): string {
+  const { quote, quoteNumber, studioName } = params;
+  const firstName = getFirstName(quote.clientName);
+  const projectLabel = quote.projectTitle?.trim() || 'your session';
+  const eventDate = formatReadableDate(quote.eventDate);
+
+  const lines = [
+    `Hello ${firstName},`,
+    '',
+    `Thank you for considering ${studioName}. Please find attached your quote PDF for ${projectLabel} (${quoteNumber}).`,
+  ];
+
+  if (eventDate) {
+    lines.push('', `Shoot Date: ${eventDate}`);
+  }
+
+  lines.push(
+    '',
+    'Please take a look and let me know which package works best for you or if you have any questions.',
+    '',
+    'Warm regards,',
+    studioName
+  );
+
+  return lines.join('\n');
+}
+
+export function buildInvoiceWhatsAppPdfMessage(params: {
+  invoice: Invoice;
+  invoiceNumber: string;
+  clientName?: string;
+  projectTitle?: string;
+  studioName: string;
+}): string {
+  const { invoice, invoiceNumber, clientName, projectTitle, studioName } = params;
+  const firstName = getFirstName(clientName);
+  const projectLabel = projectTitle?.trim() || 'your booking';
+  const balance = Math.max(0, (invoice.totalAmount || 0) - (invoice.amountPaid || 0));
+  const dueDate = formatReadableDate(invoice.dueDate);
+  const hasDiscount = !!(invoice.discountAmount && invoice.discountAmount > 0);
+
+  if (invoice.status === 'paid' || balance === 0) {
+    return [
+      `Hello ${firstName},`,
+      '',
+      `Thank you for your payment! Please find attached your paid invoice PDF for ${projectLabel} (${invoiceNumber}).`,
+      '',
+      'Warm regards,',
+      studioName,
+    ].join('\n');
+  }
+
+  const lines = [
+    `Hello ${firstName},`,
+    '',
+    `Please find attached your invoice PDF for ${projectLabel} (${invoiceNumber}).`,
+    '',
+  ];
+
+  if (hasDiscount) {
+    lines.push(`Discount Applied: – KES ${(invoice.discountAmount || 0).toLocaleString()}`);
+  }
+
+  lines.push(`Balance Due: KES ${balance.toLocaleString()}`);
+
+  if (dueDate) {
+    lines.push(`Due Date: ${dueDate}`);
+  }
+
+  lines.push(
+    '',
+    'Please let me know once you have had a chance to review it or if you have any questions.',
+    '',
+    'Warm regards,',
+    studioName
+  );
+
+  return lines.join('\n');
+}
+
+export function canShareFilesNatively(file: File): boolean {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    return (
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function triggerFileDownload(file: File): void {
+  const objectUrl = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export function triggerWhatsAppOpen(url: string): void {
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
 export function buildWhatsAppUrl(phone: string | null | undefined, message: string): {
   url: string;
   hasPhone: boolean;

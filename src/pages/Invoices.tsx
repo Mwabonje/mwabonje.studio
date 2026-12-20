@@ -3,7 +3,15 @@ import React, { useState, useRef, useEffect, useMemo } from "react";
 import { useStore, Invoice, LineItem, Quote } from '@/store';
 import { formatInvoiceNumber, generateNextInvoiceNumber, formatDocumentFilename, formatPackageLineItemDescription, parseLineItemDescription } from '@/lib/documentNumbering';
 import { getPhotographyName, sanitizePaymentDetails, formatCapitalizedName } from '@/lib/branding';
-import { buildInvoiceShareUrl, buildInvoiceWhatsAppMessage, buildWhatsAppUrl } from '@/lib/whatsapp';
+import {
+  buildInvoiceShareUrl,
+  buildInvoiceWhatsAppMessage,
+  buildInvoiceWhatsAppPdfMessage,
+  buildWhatsAppUrl,
+  canShareFilesNatively,
+  triggerFileDownload,
+  triggerWhatsAppOpen,
+} from '@/lib/whatsapp';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,7 +20,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Edit, Trash2, FileText, CheckCircle2, AlertCircle, ExternalLink, Download, Copy, Loader2, MoreHorizontal, Search, X, MessageCircle } from 'lucide-react';
+import { Plus, Edit, Trash2, FileText, CheckCircle2, AlertCircle, ExternalLink, Download, Copy, Loader2, MoreHorizontal, Search, X, MessageCircle, ChevronDown } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -63,18 +71,13 @@ export function Invoices() {
     setIsPreviewOpen(true);
   };
 
-  const handleDownloadPDF = async () => {
-    if (!invoiceRef.current || isGeneratingPDF || !previewInvoice) return;
-    
-    setIsGeneratingPDF(true);
-    const originalScrollPos = window.scrollY;
-    window.scrollTo(0, 0);
+  const generateInvoicePdfFile = async (): Promise<{ file: File; filename: string } | null> => {
+    if (!invoiceRef.current || !previewInvoice) return null;
+    const element = invoiceRef.current;
+    const originalStyle = element.style.cssText;
+    const originalClass = element.className;
 
     try {
-      const element = invoiceRef.current;
-      const originalStyle = element.style.cssText;
-      const originalClass = element.className;
-      
       element.className = element.className.replace('mx-auto', '').replace('max-w-[760px]', '').replace('w-full', '') + ' pdf-export';
       element.style.width = '760px'; // changed from 800 to 760 to match standard
       element.style.minWidth = '760px';
@@ -82,7 +85,7 @@ export function Invoices() {
       element.style.margin = '0px';
       element.style.padding = '0px';
       element.style.boxShadow = 'none';
-      
+
       // Allow layout to recalculate
       await new Promise(resolve => setTimeout(resolve, 100));
 
@@ -90,13 +93,13 @@ export function Invoices() {
       const linkedQuote = previewInvoice.quoteId ? quotes.find(q => q.id === previewInvoice.quoteId) : undefined;
       const docTitle = project?.title || linkedQuote?.projectTitle;
       const invoiceRefNumber = formatInvoiceNumber(previewInvoice, linkedQuote, quotes);
-      
+
       const htmlToImage = await import('html-to-image');
       const jsPDFModule = await import('jspdf');
       const jsPDF = ('default' in jsPDFModule ? jsPDFModule.default : jsPDFModule) as any;
 
-      const dataUrl = await htmlToImage.toPng(element, { 
-        quality: 1, 
+      const dataUrl = await htmlToImage.toPng(element, {
+        quality: 1,
         pixelRatio: 2,
         backgroundColor: '#FAF8F4',
         width: 760,
@@ -108,10 +111,10 @@ export function Invoices() {
           boxShadow: 'none',
         }
       });
-      
+
       const pdfWidth = 210; // A4 width in mm
       const pdfHeightOriginal = (element.offsetHeight * pdfWidth) / 760;
-      
+
       const pdf = new jsPDF({
         orientation: "portrait",
         unit: "mm",
@@ -119,11 +122,29 @@ export function Invoices() {
       });
 
       pdf.addImage(dataUrl, "PNG", 0, 0, pdfWidth, pdfHeightOriginal);
-      
-      pdf.save(formatDocumentFilename('Invoice', docTitle, invoiceRefNumber));
-      
+
+      const filename = formatDocumentFilename('Invoice', docTitle, invoiceRefNumber);
+      const blob = pdf.output('blob') as Blob;
+      const file = new File([blob], filename, { type: 'application/pdf' });
+      return { file, filename };
+    } finally {
       element.style.cssText = originalStyle;
       element.className = originalClass;
+    }
+  };
+
+  const handleDownloadPDF = async () => {
+    if (!invoiceRef.current || isGeneratingPDF || !previewInvoice) return;
+    
+    setIsGeneratingPDF(true);
+    const originalScrollPos = window.scrollY;
+    window.scrollTo(0, 0);
+
+    try {
+      const result = await generateInvoicePdfFile();
+      if (result) {
+        triggerFileDownload(result.file);
+      }
     } catch (error) {
       console.error("Failed to generate PDF:", error);
       toast.error(`Failed to generate PDF: ${error instanceof Error ? error.message : String(error)}`);
@@ -174,6 +195,113 @@ export function Invoices() {
     }
     if (!target.hasPhone) {
       toast.info("No phone number saved — choose the contact in WhatsApp.");
+    }
+  };
+
+  const handleShareInvoicePdfWhatsApp = async (invoice: Invoice) => {
+    if (!invoiceRef.current || isGeneratingPDF) return;
+
+    setIsGeneratingPDF(true);
+    const originalScrollPos = window.scrollY;
+    window.scrollTo(0, 0);
+
+    try {
+      const result = await generateInvoicePdfFile();
+      if (!result) return;
+
+      const client = clients.find(c => c.id === invoice.clientId);
+      const project = projects.find(p => p.id === invoice.projectId);
+      const linkedQuote = invoice.quoteId ? quotes.find(q => q.id === invoice.quoteId) : undefined;
+      const message = buildInvoiceWhatsAppPdfMessage({
+        invoice,
+        invoiceNumber: formatInvoiceNumber(invoice, linkedQuote, quotes),
+        clientName: client?.name,
+        projectTitle: project?.title || linkedQuote?.projectTitle,
+        studioName: getPhotographyName(settings),
+      });
+
+      const supportsNativeShare = canShareFilesNatively(result.file);
+      let shouldOfferRetryShare = false;
+
+      if (supportsNativeShare) {
+        try {
+          await navigator.share({
+            files: [result.file],
+            title: result.filename,
+            text: message,
+          });
+          toast.success("Invoice PDF ready to send.");
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            return;
+          }
+          // NotAllowedError occurs after async PDF generation expires transient click activation;
+          // offer a fresh-click share button alongside the automatic download + WhatsApp fallback.
+          if (err?.name === 'NotAllowedError') {
+            shouldOfferRetryShare = true;
+          }
+          console.warn("Native share unavailable, falling back to download + WhatsApp:", err);
+        }
+      }
+
+      // Fallback: download PDF, copy message, and open WhatsApp chat automatically (keep link in toast if blocked)
+      triggerFileDownload(result.file);
+      navigator.clipboard?.writeText(message).catch(() => {});
+      const waTarget = buildWhatsAppUrl(client?.phone, message);
+      setTimeout(() => triggerWhatsAppOpen(waTarget.url), 300);
+      toast.success("Invoice PDF downloaded & opening WhatsApp", {
+        duration: 15000,
+        description: (
+          <div className="space-y-2 mt-1">
+            <p className="text-xs text-slate-600">
+              {waTarget.hasPhone
+                ? "Attach the downloaded PDF in the chat. If WhatsApp didn't open automatically, tap below:"
+                : "No phone number saved — pick the contact and attach the PDF. If WhatsApp didn't open, tap below:"}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {shouldOfferRetryShare && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator
+                      .share({
+                        files: [result.file],
+                        title: result.filename,
+                        text: message,
+                      })
+                      .catch((err: any) => {
+                        if (err?.name !== 'AbortError') {
+                          toast.error("Your browser blocked direct PDF sharing. Please attach the downloaded file in WhatsApp.");
+                        }
+                      });
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Tap to Share PDF
+                </button>
+              )}
+              <a
+                href={waTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Open WhatsApp Chat
+              </a>
+            </div>
+          </div>
+        ),
+      });
+    } catch (error) {
+      console.error("Failed to share invoice PDF:", error);
+      const detail = error instanceof Error ? error.message : String(error);
+      toast.error(`Failed to prepare PDF: ${detail}`);
+    } finally {
+      window.scrollTo(0, originalScrollPos);
+      setIsGeneratingPDF(false);
     }
   };
 
@@ -664,23 +792,56 @@ export function Invoices() {
                 {previewInvoice && (() => {
                   const waTarget = getInvoiceWhatsAppTarget(previewInvoice);
                   return (
-                    <ActionTooltip content={waTarget.hasPhone ? "Send Invoice via WhatsApp" : "Open WhatsApp (pick contact)"}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
                         render={
-                          <a
-                            href={waTarget.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          />
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isGeneratingPDF}
+                            className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                          >
+                            {isGeneratingPDF ? (
+                              <Loader2 className="w-4 h-4 mr-1.5 animate-spin text-emerald-700" />
+                            ) : (
+                              <MessageCircle className="w-4 h-4 mr-1.5 text-emerald-700" />
+                            )}
+                            WhatsApp
+                            <ChevronDown className="w-3.5 h-3.5 ml-1 opacity-70" />
+                          </Button>
                         }
-                        onClick={(e) => handleInvoiceWhatsAppClick(e, waTarget)}
-                      >
-                        <MessageCircle className="w-4 h-4 mr-1.5 text-emerald-700" /> WhatsApp
-                      </Button>
-                    </ActionTooltip>
+                      />
+                      <DropdownMenuContent align="end" className="w-60 p-1.5 shadow-lg bg-white">
+                        <DropdownMenuItem
+                          render={
+                            <a
+                              href={waTarget.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            />
+                          }
+                          onClick={(e) => handleInvoiceWhatsAppClick(e, waTarget)}
+                          className="cursor-pointer py-2.5 flex items-start gap-2.5"
+                        >
+                          <ExternalLink className="w-4 h-4 mt-0.5 text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900">Send Link</div>
+                            <div className="text-[11px] text-slate-500">Opens chat with live invoice link</div>
+                          </div>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => handleShareInvoicePdfWhatsApp(previewInvoice)}
+                          disabled={isGeneratingPDF}
+                          className="cursor-pointer py-2.5 flex items-start gap-2.5"
+                        >
+                          <FileText className="w-4 h-4 mt-0.5 text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900">Share PDF</div>
+                            <div className="text-[11px] text-slate-500">Attach on mobile or download</div>
+                          </div>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   );
                 })()}
                 <ActionTooltip content="Copy Public Invoice Link">

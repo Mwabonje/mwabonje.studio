@@ -4,7 +4,15 @@ import { Link } from "react-router-dom";
 import { useStore, Quote, QuotePackage, QuoteDeliverableTask, QuoteTemplate } from "@/store";
 import { formatQuoteNumber, generateNextQuoteNumber, generateQuoteRevisionNumber, formatDocumentFilename, formatPackageLineItemDescription } from "@/lib/documentNumbering";
 import { getPhotographyName, getPhotographyLegalName, sanitizeTermsText, sanitizePaymentDetails, getDefaultQuoteTerms } from "@/lib/branding";
-import { buildQuoteShareUrl, buildQuoteWhatsAppMessage, buildWhatsAppUrl } from "@/lib/whatsapp";
+import {
+  buildQuoteShareUrl,
+  buildQuoteWhatsAppMessage,
+  buildQuoteWhatsAppPdfMessage,
+  buildWhatsAppUrl,
+  canShareFilesNatively,
+  triggerFileDownload,
+  triggerWhatsAppOpen,
+} from "@/lib/whatsapp";
 import { NDA } from "@/components/NDA";
 import { Contract } from "@/components/Contract";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,6 +81,7 @@ import {
   LayoutTemplate,
   BookmarkPlus,
   MessageCircle,
+  ChevronDown,
 } from "lucide-react";
 import { format } from "date-fns";
 import { ActionTooltip } from "@/components/ui/tooltip";
@@ -830,27 +839,13 @@ export function Quotes() {
     };
   }, [formData, packages, deliverableTasks, isDialogOpen, updateQuote, addQuote]);
 
-  const handleDownloadPDF = async () => {
-    if (formData.status === 'draft') {
-      toast.error('Draft quotes cannot be downloaded. Please generate & save the quote as "Sent" or "Approved" first.');
-      return;
-    }
-    
-    if (formData.status !== 'sent' && formData.status !== 'approved') {
-      toast.error(`Quotes with status "${formData.status}" cannot be downloaded. Only "Sent" or "Approved" quotes can be downloaded.`);
-      return;
-    }
-
-    if (!previewRef.current || isGeneratingPDF) return;
-
-    setIsGeneratingPDF(true);
-    const originalScrollPos = previewRef.current.parentElement ? previewRef.current.parentElement.scrollTop : window.scrollY;
+  const generateQuotePdfFile = async (): Promise<{ file: File; filename: string } | null> => {
+    if (!previewRef.current) return null;
+    const element = previewRef.current;
+    const originalStyle = element.style.cssText;
+    const originalClass = element.className;
 
     try {
-      const element = previewRef.current;
-      const originalStyle = element.style.cssText;
-      const originalClass = element.className;
-      
       element.className = element.className.replace('mx-auto', '').replace('max-w-[760px]', '').replace('w-full', '').replace('pb-10', '') + ' pdf-export';
       element.style.width = "760px";
       element.style.minWidth = "760px";
@@ -903,17 +898,42 @@ export function Quotes() {
 
       pdf.addImage(dataUrl, "PNG", 0, 0, pdfWidth, pdfHeightOriginal);
 
-      pdf.save(formatDocumentFilename('Proposal', formData.projectTitle || activePreviewQuote?.projectTitle, quoteRefNumber));
-
+      const filename = formatDocumentFilename('Proposal', formData.projectTitle || activePreviewQuote?.projectTitle, quoteRefNumber);
+      const blob = pdf.output('blob') as Blob;
+      const file = new File([blob], filename, { type: 'application/pdf' });
+      return { file, filename };
+    } finally {
       element.style.cssText = originalStyle;
       element.className = originalClass;
+    }
+  };
+
+  const handleDownloadPDF = async () => {
+    if (formData.status === 'draft') {
+      toast.error('Draft quotes cannot be downloaded. Please generate & save the quote as "Sent" or "Approved" first.');
+      return;
+    }
+    
+    if (formData.status !== 'sent' && formData.status !== 'approved') {
+      toast.error(`Quotes with status "${formData.status}" cannot be downloaded. Only "Sent" or "Approved" quotes can be downloaded.`);
+      return;
+    }
+
+    if (!previewRef.current || isGeneratingPDF) return;
+
+    setIsGeneratingPDF(true);
+    const originalScrollPos = previewRef.current.parentElement ? previewRef.current.parentElement.scrollTop : window.scrollY;
+
+    try {
+      const result = await generateQuotePdfFile();
+      if (result) {
+        triggerFileDownload(result.file);
+      }
     } catch (error) {
       console.error("Failed to generate PDF:", error);
       const errorMessage =
         error instanceof Error ? error.message : String(error);
-      alert(
-        `Failed to generate PDF: ${errorMessage}. Please try again or use the Print option.`,
-      );
+      toast.error(`Failed to generate PDF: ${errorMessage}. Please try again or use the Print option.`);
     } finally {
       if (previewRef.current && previewRef.current.parentElement) {
         previewRef.current.parentElement.scrollTop = originalScrollPos;
@@ -1722,6 +1742,123 @@ export function Quotes() {
         console.error("Failed to mark quote as sent:", err);
       });
       toast.success("Quote marked as Sent and opened in WhatsApp.");
+    }
+  };
+
+  const handleShareQuotePdfWhatsApp = async (quote: Quote) => {
+    if (formData.status === 'draft') {
+      toast.error('Draft quotes cannot be shared as PDF. Save the quote as "Sent" or "Approved" first, or share the link instead.');
+      return;
+    }
+    if (formData.status !== 'sent' && formData.status !== 'approved') {
+      toast.error(`Quotes with status "${formData.status}" cannot be shared as PDF.`);
+      return;
+    }
+    if (!previewRef.current || isGeneratingPDF) return;
+
+    setIsGeneratingPDF(true);
+    const originalScrollPos = previewRef.current.parentElement ? previewRef.current.parentElement.scrollTop : window.scrollY;
+
+    try {
+      const result = await generateQuotePdfFile();
+      if (!result) return;
+
+      const matchedClient = clients.find(
+        (c) =>
+          (quote.clientEmail && c.email?.toLowerCase() === quote.clientEmail.toLowerCase()) ||
+          (quote.clientName && c.name?.toLowerCase() === quote.clientName.toLowerCase())
+      );
+      const phone = quote.clientPhone || matchedClient?.phone || '';
+      const message = buildQuoteWhatsAppPdfMessage({
+        quote,
+        quoteNumber: formatQuoteNumber(quote),
+        studioName: photographyName,
+      });
+
+      const supportsNativeShare = canShareFilesNatively(result.file);
+      let shouldOfferRetryShare = false;
+
+      if (supportsNativeShare) {
+        try {
+          await navigator.share({
+            files: [result.file],
+            title: result.filename,
+            text: message,
+          });
+          toast.success("Quote PDF ready to send.");
+          return;
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            return;
+          }
+          // NotAllowedError occurs after async PDF generation expires transient click activation;
+          // offer a fresh-click share button alongside the automatic download + WhatsApp fallback.
+          if (err?.name === 'NotAllowedError') {
+            shouldOfferRetryShare = true;
+          }
+          console.warn("Native share unavailable, falling back to download + WhatsApp:", err);
+        }
+      }
+
+      // Fallback: download PDF, copy message, and open WhatsApp chat automatically (keep link in toast if blocked)
+      triggerFileDownload(result.file);
+      navigator.clipboard?.writeText(message).catch(() => {});
+      const waTarget = buildWhatsAppUrl(phone, message);
+      setTimeout(() => triggerWhatsAppOpen(waTarget.url), 300);
+      toast.success("Quote PDF downloaded & opening WhatsApp", {
+        duration: 15000,
+        description: (
+          <div className="space-y-2 mt-1">
+            <p className="text-xs text-slate-600">
+              {waTarget.hasPhone
+                ? "Attach the downloaded PDF in the chat. If WhatsApp didn't open automatically, tap below:"
+                : "No phone number saved — pick the contact and attach the PDF. If WhatsApp didn't open, tap below:"}
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {shouldOfferRetryShare && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator
+                      .share({
+                        files: [result.file],
+                        title: result.filename,
+                        text: message,
+                      })
+                      .catch((err: any) => {
+                        if (err?.name !== 'AbortError') {
+                          toast.error("Your browser blocked direct PDF sharing. Please attach the downloaded file in WhatsApp.");
+                        }
+                      });
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Tap to Share PDF
+                </button>
+              )}
+              <a
+                href={waTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-900 underline underline-offset-2"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Open WhatsApp Chat
+              </a>
+            </div>
+          </div>
+        ),
+      });
+    } catch (error) {
+      console.error("Failed to share quote PDF:", error);
+      const detail = error instanceof Error ? error.message : String(error);
+      toast.error(`Failed to prepare PDF: ${detail}`);
+    } finally {
+      if (previewRef.current && previewRef.current.parentElement) {
+        previewRef.current.parentElement.scrollTop = originalScrollPos;
+      }
+      setIsGeneratingPDF(false);
     }
   };
 
@@ -3188,24 +3325,56 @@ export function Quotes() {
                 {activePreviewQuote && (() => {
                   const waTarget = getQuoteWhatsAppTarget(activePreviewQuote);
                   return (
-                    <ActionTooltip content={waTarget.hasPhone ? "Send Quote via WhatsApp" : "Open WhatsApp (pick contact)"}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
                         render={
-                          <a
-                            href={waTarget.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          />
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isGeneratingPDF}
+                            className="border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-900"
+                          >
+                            {isGeneratingPDF ? (
+                              <Loader2 className="w-4 h-4 mr-1.5 animate-spin text-emerald-700" />
+                            ) : (
+                              <MessageCircle className="w-4 h-4 mr-1.5 text-emerald-700" />
+                            )}
+                            WhatsApp
+                            <ChevronDown className="w-3.5 h-3.5 ml-1 opacity-70" />
+                          </Button>
                         }
-                        onClick={(e) => handleQuoteWhatsAppClick(e, activePreviewQuote, waTarget)}
-                      >
-                        <MessageCircle className="w-4 h-4 mr-1.5 text-emerald-700" />
-                        WhatsApp
-                      </Button>
-                    </ActionTooltip>
+                      />
+                      <DropdownMenuContent align="end" className="w-60 p-1.5 shadow-lg bg-white">
+                        <DropdownMenuItem
+                          render={
+                            <a
+                              href={waTarget.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            />
+                          }
+                          onClick={(e) => handleQuoteWhatsAppClick(e, activePreviewQuote, waTarget)}
+                          className="cursor-pointer py-2.5 flex items-start gap-2.5"
+                        >
+                          <LinkIcon className="w-4 h-4 mt-0.5 text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900">Send Link</div>
+                            <div className="text-[11px] text-slate-500">Opens chat with live quote link</div>
+                          </div>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => handleShareQuotePdfWhatsApp(activePreviewQuote)}
+                          disabled={isGeneratingPDF}
+                          className="cursor-pointer py-2.5 flex items-start gap-2.5"
+                        >
+                          <FileText className="w-4 h-4 mt-0.5 text-emerald-700 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-slate-900">Share PDF</div>
+                            <div className="text-[11px] text-slate-500">Attach on mobile or download</div>
+                          </div>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   );
                 })()}
                 <ActionTooltip content="Generate Service Agreement (Contract)">
