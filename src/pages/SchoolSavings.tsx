@@ -101,7 +101,7 @@ export function SchoolSavings() {
     paymentMethod: "mpesa" as SchoolDepositMethod,
     mpesaReference: "",
     targetTerm: "Term 1 2027",
-    purpose: "tuition" as SchoolDepositPurpose,
+    purpose: "" as SchoolDepositPurpose | "",
     bankName: schoolAccountMeta?.bankName || "",
     accountNumber: schoolAccountMeta?.accountNumber || "",
     depositedBy: "Michael (Dad)",
@@ -224,15 +224,24 @@ export function SchoolSavings() {
       toast.error("Please enter a valid deposit amount.");
       return;
     }
+    if (!depositForm.purpose) {
+      toast.error("Please select an allocation purpose.");
+      return;
+    }
+    const refCode = depositForm.mpesaReference?.toUpperCase().trim() || "";
+    if (!refCode) {
+      toast.error("Please enter the M-Pesa reference / transaction code.");
+      return;
+    }
 
     const depositData: SchoolDeposit = {
       id: editingDeposit ? editingDeposit.id : Math.random().toString(36).substr(2, 9),
       date: depositForm.date || new Date().toISOString().split("T")[0],
       amount: amountVal,
       paymentMethod: depositForm.paymentMethod,
-      mpesaReference: depositForm.mpesaReference?.toUpperCase().trim() || "",
+      mpesaReference: refCode,
       targetTerm: depositForm.targetTerm || "Term 1 2027",
-      purpose: depositForm.purpose || "tuition",
+      purpose: depositForm.purpose as SchoolDepositPurpose,
       notes: depositForm.notes?.trim() || "",
       bankName: depositForm.bankName?.trim() || "",
       accountNumber: depositForm.accountNumber?.trim() || "",
@@ -870,10 +879,12 @@ export function SchoolSavings() {
               <div className="space-y-2">
                 <Label className="flex items-center gap-1.5">
                   <Coins className="w-3.5 h-3.5 text-primary" />
-                  Deposit Amount (KES)
+                  Deposit Amount (KES) <span className="text-red-500">*</span>
                 </Label>
                 <Input
                   type="number"
+                  required
+                  aria-required="true"
                   placeholder="e.g. 10000"
                   value={depositForm.amount}
                   onChange={(e) => setDepositForm({ ...depositForm, amount: e.target.value })}
@@ -903,12 +914,14 @@ export function SchoolSavings() {
               </div>
 
               <div className="space-y-2">
-                <Label>Allocation Purpose</Label>
+                <Label>
+                  Allocation Purpose <span className="text-red-500">*</span>
+                </Label>
                 <Select
                   value={depositForm.purpose}
                   onValueChange={(val: any) => setDepositForm({ ...depositForm, purpose: val })}
                 >
-                  <SelectTrigger className="h-10">
+                  <SelectTrigger className="h-10" aria-required="true">
                     <SelectValue placeholder="Select purpose" />
                   </SelectTrigger>
                   <SelectContent>
@@ -945,9 +958,11 @@ export function SchoolSavings() {
               <div className="space-y-2">
                 <Label className="flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  M-Pesa Reference / Transaction Code
+                  M-Pesa Reference / Transaction Code <span className="text-red-500">*</span>
                 </Label>
                 <Input
+                  required
+                  aria-required="true"
                   placeholder="e.g. UK1CQ0V8VW"
                   value={depositForm.mpesaReference}
                   onChange={(e) => setDepositForm({ ...depositForm, mpesaReference: e.target.value.toUpperCase().trim() })}
@@ -989,13 +1004,33 @@ export function SchoolSavings() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t">
-            <Button variant="outline" onClick={() => setIsDepositDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSaveDeposit} disabled={!depositForm.amount || parseFloat(depositForm.amount) <= 0}>
-              {editingDeposit ? "Update Deposit" : "Save Deposit"}
-            </Button>
+          <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t">
+            {(() => {
+              const amountInvalid = !depositForm.amount || isNaN(parseFloat(depositForm.amount)) || parseFloat(depositForm.amount) <= 0;
+              const purposeInvalid = !depositForm.purpose;
+              const referenceInvalid = !depositForm.mpesaReference?.trim();
+              const isSaveDisabled = amountInvalid || purposeInvalid || referenceInvalid;
+              const missing: string[] = [];
+              if (amountInvalid) missing.push("Amount");
+              if (purposeInvalid) missing.push("Purpose");
+              if (referenceInvalid) missing.push("Transaction Code");
+
+              return (
+                <>
+                  {isSaveDisabled && (
+                    <p className="text-xs text-muted-foreground mr-auto">
+                      Required: {missing.join(", ")}
+                    </p>
+                  )}
+                  <Button variant="outline" onClick={() => setIsDepositDialogOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSaveDeposit} disabled={isSaveDisabled}>
+                    {editingDeposit ? "Update Deposit" : "Save Deposit"}
+                  </Button>
+                </>
+              );
+            })()}
           </div>
         </DialogContent>
       </Dialog>
